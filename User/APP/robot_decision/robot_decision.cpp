@@ -319,45 +319,11 @@ void robot_data_transmission_update(void)
     
     else
     {
-        temp_yaw = basic_math_loop_constrain(gimbal_decision_source.big_yaw_angle + (gimbal_decision_source.small_yaw_angle - SMALL_YAW_MOTOR_MID_ANGLE), -PI, PI);
+        temp_yaw = gimbal_decision_source.big_yaw_angle + (gimbal_decision_source.small_yaw_angle - SMALL_YAW_MOTOR_MID_ANGLE);
     }
 
-#if YAW_RAD_MIDDLE_THAN_ZERO == 0   // 云台初始化yaw轴中值位置 <= 0.0f
-
-    if(temp_yaw > YAW_MOTOR_MID_ANGLE && temp_yaw < (YAW_MOTOR_MID_ANGLE + PI))
-    {
-        robot_decision.set_gimbal_for_chassis_offset(temp_yaw - YAW_MOTOR_MID_ANGLE);
-    }
-
-    else if(temp_yaw > YAW_MOTOR_MID_ANGLE + PI)
-    {
-        robot_decision.set_gimbal_for_chassis_offset(temp_yaw - YAW_MOTOR_MID_ANGLE - 2.0f * PI);
-    }
-    
-    else
-    {
-        robot_decision.set_gimbal_for_chassis_offset(temp_yaw - YAW_MOTOR_MID_ANGLE);
-    }
-
-
-#else  // 云台初始化yaw轴中值位置 > 0.0f
-
-    if (temp_yaw > YAW_MOTOR_MID_ANGLE)
-    {
-        robot_decision.set_gimbal_for_chassis_offset(temp_yaw - YAW_MOTOR_MID_ANGLE);
-    }
-
-    else if (temp_yaw <= YAW_MOTOR_MID_ANGLE && temp_yaw >= (YAW_MOTOR_MID_ANGLE - PI))
-    {
-        robot_decision.set_gimbal_for_chassis_offset(temp_yaw - YAW_MOTOR_MID_ANGLE);
-    }
-
-    else
-    {
-        robot_decision.set_gimbal_for_chassis_offset(temp_yaw - YAW_MOTOR_MID_ANGLE + 2.0f * PI);
-    }
-
-#endif
+    // 相对云台中值角的偏置, 回卷到 [-PI, PI]
+    robot_decision.set_gimbal_for_chassis_offset(basic_math_loop_constrain(temp_yaw - CHASSIS_YAW_MID_ANGLE, -PI, PI));
 
     robot_decision.can_board_communication.set_control_mode(temp_mode);
     robot_decision.can_board_communication.set_vx_control(temp_vx);

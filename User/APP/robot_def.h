@@ -26,8 +26,7 @@
 
 /*--------------------------Gimbal_All-------------------------------*/
 
-#define YAW_RAD_MIDDLE_THAN_ZERO 1      // 云台yaw轴对齐时是否大于0度, 若大于则设为1，否则设为0
-#define YAW_MOTOR_MID_ANGLE 1.64509869f // yaw电机中间位置角度 (单位: rad)
+#define CHASSIS_YAW_MID_ANGLE 1.64509869f // 底盘于云台yaw的旋转矩阵中位角
 
 /*--------------------------Small_Yaw-------------------------------*/     
 

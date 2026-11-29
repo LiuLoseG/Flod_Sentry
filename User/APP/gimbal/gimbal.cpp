@@ -921,6 +921,16 @@ void gimbal_update_feedforward(void)
 }
 
 /**
+ * @brief 更新云台决策源数据
+ */
+void gimbal_robot_decision_source_update(void)
+{
+    gimbal.source->small_yaw_angle = gimbal.small_yaw_motor.get_now_angle();
+    gimbal.source->big_yaw_angle = gimbal.big_yaw_motor.get_now_angle();
+    gimbal.source->vision_gyr_z = gimbal.now_val.small_yaw_omega;
+}
+
+/**
  * @brief 计算云台电机的控制量
  */
 void gimbal_motor_calculate(void)
@@ -1309,6 +1319,9 @@ extern "C" void gimbal_task(void *argument)
 
         // 更新目标值更新决策数据
         gimbal_control_decision();
+
+        // 更新云台决策源数据
+        gimbal_robot_decision_source_update();
 
         // 电机辨识
         gimbal_joint_identification_update();
