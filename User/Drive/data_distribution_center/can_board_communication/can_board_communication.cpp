@@ -11,6 +11,7 @@
 #include "can_board_communication.h"
 #include "main.h"
 #include "crc8_crc16.h"
+#include "user_lib.h"
 
 void can_board_communication_class::init(const FDCAN_HandleTypeDef *hcan, const uint16_t &__can_id, const uint16_t &__master_id, const uint16_t &__transmit_frequency)
 {
@@ -59,11 +60,10 @@ void can_board_communication_class::init(const FDCAN_HandleTypeDef *hcan, const 
  */
 void can_board_communication_class::can_comm_tx_transformation(void)
 {
-    tx_data.control_mode = control_mode;  // 设置控制模式
-    tx_data.vx = float_to_int16(vx_control, 3.0f, 20000);  // 将浮点数转换为int16_t类型，范围[-3.0, 3.0]映射到[-10000, 10000]
-    tx_data.vy = float_to_int16(vy_control, 3.0f, 20000);  // 将浮点数转换为int16_t类型，范围[-3.0, 3.0]映射到[-10000, 10000]
-    tx_data.vz = float_to_int16(vz_control, 10.0f, 30000);  // 将浮点数转换为int16_t类型，范围[-10.0, 10.0]映射到[-20000, 20000]
-    tx_data.rotation_matrix_yaw = float_to_int16(rotation_matrix_yaw_control, 3.141592f, 32767);  // 将浮点数转换为int16_t类型，范围[-π, π]映射到[-32768, 32767]
+    tx_data.x = float_to_int16(chassis_x, 3.0f, 20000);  // 将float类型转换为int16_t，范围[-3.0, 3.0]映射到[-20000, 20000]
+    tx_data.y = float_to_int16(chassis_y, 3.0f, 20000);  // 将float类型转换为int16_t，范围[-20000, 20000]映射到[-3.0, 3.0]
+    tx_data.yaw = float_to_int16(chassis_yaw, 10.0f, 30000); // 将float类型转换为int16_t，范围[-30000, 30000]映射到[-10.0, 10.0]
+    tx_data.angular = float_to_int16(chassis_angular, 2.0f * PI, 30000); // 将float类型转换为int16_t，范围[-30000, 30000]映射到[-10.0, 10.0]
 }
 
 /**
@@ -225,10 +225,17 @@ void can_board_communication_class::rx_unpack(void)
     if(update_flag)
     {
         // 将解析后的数据段转换为实际控制量
-        chassis_x = int16_to_float(rx_unpack_buf[0] | (rx_unpack_buf[1] << 8), 3.0f, 20000);  // 将int16_t类型转换为浮点数，范围[-20000, 20000]映射到[-3.0, 3.0]
-        chassis_y = int16_to_float(rx_unpack_buf[2] | (rx_unpack_buf[3] << 8), 3.0f, 20000);  // 将int16_t类型转换为浮点数，范围[-20000, 20000]映射到[-3.0, 3.0]
-        chassis_yaw = int16_to_float(rx_unpack_buf[4] | (rx_unpack_buf[5] << 8), 10.0f, 30000); // 将int16_t类型转换为浮点数，范围[-30000, 30000]映射到[-10.0, 10.0]
-        chassis_angular = int16_to_float(rx_unpack_buf[6] | (rx_unpack_buf[7] << 8), 2.0f * PI, 30000); // 将int16_t类型转换为浮点数，范围[-32768, 32767]映射到[-2π, 2π]
+        rx_data.control_mode = rx_unpack_buf[0];  // 控制模式
+        rx_data.vx = rx_unpack_buf[1] | (rx_unpack_buf[2] << 8);  // 底盘x方向线速度控制量
+        rx_data.vy = rx_unpack_buf[3] | (rx_unpack_buf[4] << 8);  // 底盘y方向线速度控制量
+        rx_data.vz = rx_unpack_buf[5] | (rx_unpack_buf[6] << 8);  // 底盘旋转角速度控制量
+        rx_data.rotation_matrix_yaw = rx_unpack_buf[7] | (rx_unpack_buf[8] << 8);  // 底盘旋转矩阵的偏转角度控制量
+
+        control_mode = rx_unpack_buf[0];  // 控制模式
+        vx_control = int16_to_float(rx_unpack_buf[1] | (rx_unpack_buf[2] << 8), 3.0f, 20000);  // 将int16_t类型转换为浮点数，范围[-20000, 20000]映射到[-3.0, 3.0]
+        vy_control = int16_to_float(rx_unpack_buf[3] | (rx_unpack_buf[4] << 8), 3.0f, 20000);  // 将int16_t类型转换为浮点数，范围[-20000, 20000]映射到[-3.0, 3.0]
+        vz_control = int16_to_float(rx_unpack_buf[5] | (rx_unpack_buf[6] << 8), 10.0f, 30000); // 将int16_t类型转换为浮点数，范围[-30000, 30000]映射到[-10.0, 10.0]
+        rotation_matrix_yaw_control = int16_to_float(rx_unpack_buf[7] | (rx_unpack_buf[8] << 8), 3.141592f, 32767); // 将int16_t类型转换为浮点数，范围[-30000, 30000]映射到[-10.0, 10.0]
         update_flag = 0; // 清除数据更新标志位
     }
 }

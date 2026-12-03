@@ -213,6 +213,8 @@ typedef struct
     bool big_pitch_ready; 
     // 上一周期大pitch到位标志, 用于检测翻转时重建大yaw目标
     bool last_big_pitch_ready;
+    // 折叠状态下大yaw目标是否已与IMU反馈对齐(上电/切模式后第一拍必须重新锚定)
+    bool big_yaw_fold_target_valid;
 
     // 小yaw,小pitch角度扫描方向标志
     bool small_pit_towards_flag;

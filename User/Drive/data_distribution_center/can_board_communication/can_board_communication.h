@@ -35,9 +35,9 @@ typedef struct __attribute__((packed))
  */
 typedef struct
 {
-    int16_t x;     // 底盘x方向移动路程(单位: m)
-    int16_t y;     // 底盘y方向移动路程(单位: m)
-    int16_t yaw;   // 底盘旋转偏航角(单位: rad)
+    int16_t x;          // 底盘x方向移动路程(单位: m)
+    int16_t y;          // 底盘y方向移动路程(单位: m)
+    int16_t yaw;        // 底盘旋转偏航角(单位: rad)
     int16_t angular;    // 底盘旋转角速度(单位: rad/s)
 } chassis_to_gimbal_data_t;
 
@@ -64,7 +64,12 @@ public:
     inline float get_chassis_x(void) const;
     inline float get_chassis_y(void) const;
     inline float get_chassis_yaw(void) const;
-    inline float get_chassis_angular(void) const;
+
+    inline uint8_t get_control_mode(void) const;
+    inline float get_vx_control(void) const;
+    inline float get_vy_control(void) const;
+    inline float get_vz_control(void) const;
+    inline float get_rotation_matrix_yaw_control(void) const;
 
 /*--------------------------------------------------设置板间通讯参数----------------------------------------------------*/
     inline void set_can_id(const uint16_t &__can_id);
@@ -75,11 +80,10 @@ public:
 
     inline void set_transmit_frequency(const uint16_t &__transmit_frequency);
 
-    inline void set_control_mode(const uint8_t &__control_mode);
-    inline void set_vx_control(const float &__vx_control);
-    inline void set_vy_control(const float &__vy_control);
-    inline void set_vz_control(const float &__vz_control);
-    inline void set_rotation_matrix_yaw_control(const float &__rotation_matrix_yaw_control);
+    inline void set_chassis_x(const float &__chassis_x);
+    inline void set_chassis_y(const float &__chassis_y);
+    inline void set_chassis_yaw(const float &__chassis_yaw);
+    inline void set_chassis_angular(const float &__chassis_angular);
 
 /*------------------------------------------------------解析函数--------------------------------------------------------*/
     // can板间通讯，接收原始数据获取函数(获取原始数据)
@@ -110,16 +114,16 @@ protected:
     static constexpr uint8_t Can_Protocol_Size = 4;
 
     // 本板接收CAN ID(从ID)
-    uint16_t can_id = 0x16;
+    uint16_t can_id = 0x6;
     // 本板发送CAN ID(主ID)
-    uint16_t master_id = 0x6;
+    uint16_t master_id = 0x16;
 
     // 内部变量
 
     // 发送数据长度(数据段长度)
-    uint8_t tx_data_len = 9;
+    uint8_t tx_data_len = 8;
     // 接收数据长度(数据段)
-    uint8_t rx_data_len = 8; 
+    uint8_t rx_data_len = 9; 
 
     // 发送频率(默认1000Hz)
     uint16_t transmit_frequency = 1000; 
@@ -140,7 +144,7 @@ protected:
     float rotation_matrix_yaw_control;
 
     // 发送云台数据给底盘
-    gimbal_to_chassis_data_t tx_data;  
+    gimbal_to_chassis_data_t rx_data;  
 
     // 读变量
 
@@ -159,7 +163,10 @@ protected:
     float chassis_x;     // 底盘x方向移动路程(单位: m)
     float chassis_y;     // 底盘y方向移动路程(单位: m)
     float chassis_yaw;   // 底盘旋转偏航角(单位: rad)
-    float chassis_angular;  // 底盘旋转角速度(单位: rad/s)
+    float chassis_angular; // 底盘旋转角速度(单位: rad/s)
+
+    // 发送底盘数据给云台
+    chassis_to_gimbal_data_t tx_data;  
 
     // 读写变量
 
@@ -233,40 +240,48 @@ inline uint32_t can_board_communication_class::get_time_stamp(void) const
 }
 
 /**
- * @brief 获取can板间通讯类的底盘x方向移动路程
- * @retval float: 
+ * @brief 获取can板间通讯的控制模式
+ * @retval uint8_t: 
  */
-inline float can_board_communication_class::get_chassis_x(void) const
+inline uint8_t can_board_communication_class::get_control_mode(void) const
 {
-    return chassis_x;
+    return control_mode;
 }
 
 /**
- * @brief 获取can板间通讯类的底盘y方向移动路程
+ * @brief 获取can板间通讯类的底盘x方向线速度控制量
  * @retval float: 
  */
-inline float can_board_communication_class::get_chassis_y(void) const
+inline float can_board_communication_class::get_vx_control(void) const
 {
-    return chassis_y;
+    return vx_control;
 }
 
 /**
- * @brief 获取can板间通讯类的底盘旋转偏航角
+ * @brief 获取can板间通讯类的底盘y方向线速度控制量
  * @retval float: 
  */
-inline float can_board_communication_class::get_chassis_yaw(void) const
+inline float can_board_communication_class::get_vy_control(void) const
 {
-    return chassis_yaw;
+    return vy_control;
 }
 
 /**
- * @brief 获取can板间通讯类的底盘旋转角速度
- * @note 该函数用于获取底盘的旋转角速度
+ * @brief 获取can板间通讯类的底盘z方向线速度控制量
  * @retval float: 
  */
-inline float can_board_communication_class::get_chassis_angular(void) const
+inline float can_board_communication_class::get_vz_control(void) const
 {
-    return chassis_angular;
+    return vz_control;
+}
+
+/**
+ * @brief 获取can板间通讯类的旋转矩阵偏航角控制量
+ * @retval float: 
+ */
+inline float can_board_communication_class::get_rotation_matrix_yaw_control(void) const
+{
+    return rotation_matrix_yaw_control;
 }
 
 /**
@@ -315,47 +330,37 @@ inline void can_board_communication_class::set_transmit_frequency(const uint16_t
 }
 
 /**
- * @brief 设置can板间通讯类的底盘控制模式
- * @param __control_mode 
+ * @brief 设置can板间通讯类的底盘x方向移动路程
+ * @param __chassis_x 
  */
-inline void can_board_communication_class::set_control_mode(const uint8_t &__control_mode)
+inline void can_board_communication_class::set_chassis_x(const float &__chassis_x)
 {
-    control_mode = __control_mode;
+    chassis_x = __chassis_x;
 }
 
 /**
- * @brief 设置can板间通讯类的底盘x方向线速度控制量
- * @param __vx_control 
+ * @brief 设置can板间通讯类的底盘y方向移动路程
+ * @param __chassis_y 
  */
-inline void can_board_communication_class::set_vx_control(const float &__vx_control)
+inline void can_board_communication_class::set_chassis_y(const float &__chassis_y)
 {
-    vx_control = __vx_control;
+    chassis_y = __chassis_y;
 }
 
 /**
- * @brief 设置can板间通讯类的底盘y方向线速度控制量
- * @param __vy_control 
+ * @brief 设置can板间通讯类的底盘旋转偏航角
+ * @param __chassis_yaw 
  */
-inline void can_board_communication_class::set_vy_control(const float &__vy_control)
+inline void can_board_communication_class::set_chassis_yaw(const float &__chassis_yaw)
 {
-    vy_control = __vy_control;
+    chassis_yaw = __chassis_yaw;
 }
 
 /**
- * @brief 设置can板间通讯类的底盘旋转角速度控制量
- * @param __vz_control 
+ * @brief 设置can板间通讯类的底盘旋转角速度
+ * @param __chassis_angular 
  */
-inline void can_board_communication_class::set_vz_control(const float &__vz_control)
+inline void can_board_communication_class::set_chassis_angular(const float &__chassis_angular)
 {
-    vz_control = __vz_control;
+    chassis_angular = __chassis_angular;
 }
-
-/**
- * @brief 设置can板间通讯类的底盘旋转矩阵的偏转角度控制量
- * @param __rotation_matrix_yaw_control 
- */
-inline void can_board_communication_class::set_rotation_matrix_yaw_control(const float &__rotation_matrix_yaw_control)
-{
-    rotation_matrix_yaw_control = __rotation_matrix_yaw_control;
-}
-

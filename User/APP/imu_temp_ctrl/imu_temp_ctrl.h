@@ -17,7 +17,7 @@ extern "C" {
 
 // IMU 零漂标定宏
 #ifndef IMU_GYRO_AUTO_CALIB_ENABLE
-#define IMU_GYRO_AUTO_CALIB_ENABLE 0
+#define IMU_GYRO_AUTO_CALIB_ENABLE 1
 #endif
 
 /**

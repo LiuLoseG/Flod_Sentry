@@ -4,11 +4,10 @@
 #include "pc_communication.h"
 #include "can_board_communication.h"
 #include "hi12_imu.h"
+#include "imu_temp_ctrl.h"
 
 #include "basic_math.h"
 #include "fsm.h"
-
-#include "robot_def.h"
 
 class robot_decision_class;
 
@@ -32,7 +31,6 @@ typedef enum
 } robot_fsm_fire_e;
 
 /*-------------------------发射机构用于决策的源数据--------------------------------*/
-
 // 发射机构热量检测数据
 typedef struct
 {
@@ -41,18 +39,7 @@ typedef struct
     uint8_t shoot_now_mode;  // 发射机构当前模式
 } shoot_decision_source_t;
 
-/*-------------------------云台控制用于决策的源数据--------------------------------*/
-
-// 云台控制用于决策的源数据
-typedef struct
-{
-    float big_yaw_angle;
-    float small_yaw_angle;
-    float vision_gyr_z;
-} gimbal_decision_source_t;
-
 /*-----------------------------机器人决策状态机------------------------------------*/
-
 /**
  * @brief 机器人热量检测状态机
  */
@@ -72,6 +59,8 @@ public:
 
     // 获取总弹量
     uint16_t get_totol_ammunition_num();
+
+
 
 protected:
     // 初始化相关常量
@@ -111,7 +100,10 @@ protected:
     // 初始化相关常量
 
     // 常量
-    const uint32_t Repeat_Fire_Time_Threshold = 500;  // 单发模式持续时间阈值, 超过则认为单发结束
+
+    // 单发模式持续时间阈值, 超过则认为单发结束
+    const uint32_t Repeat_Fire_Time_Threshold = 500;  
+
     // 内部变量
 
     // 读变量
@@ -119,9 +111,6 @@ protected:
 
 };
 
-/**
- * @brief 机器人决策类
- */
 class robot_decision_class
 {
 
@@ -131,19 +120,10 @@ public:
     crsf_class *crsf; 
     // IMU对象指针(观测)
     volatile hi12_gyro *hi12_imu;                   
-
-    robot_heat_fsm_class heat_fsm; // 机器人热量检测状态机对象
-    friend class robot_heat_fsm_class; // 声明友元类, 允许访问私有成员
-
-    robot_fire_fsm_class fire_fsm; // 机器人开火选择状态机对象
-    friend class robot_fire_fsm_class; // 声明友元类, 允许访问私有成员
-
-    // MCU到PC的自瞄视觉数据传输类对象
-    mcu_to_pc_vision_class mcu_to_pc_aim; 
-
-    // PC到MCU的自瞄视觉数据传输类对象
-    pc_to_mcu_vision_class pc_to_mcu_aim;
     
+    // IMU对象指针(观测) 指向 BMI088 解算数据(volatile: 由 IMU 任务更新)
+    const volatile imu_data_resolve_t *board_imu;
+
     // CAN板间通讯类对象
     can_board_communication_class can_board_communication; 
 
@@ -151,26 +131,19 @@ public:
 
     inline float get_heat_cd() const; // 获取热量冷却系数
 
-    inline float get_gimbal_for_chassis_offset() const; // 获取云台对底盘的偏航角度补偿量
-
-    inline void set_gimbal_for_chassis_offset(float __offset_yaw); // 设置云台对底盘的偏航角度补偿量
-
 protected:
     // 初始化相关常量
 
     //常量
 
     // 摩擦轮单次判定发弹阈值, 超出被认为发射子弹
-    const float Fric_Torque_Threshold = -0.050f;
+    const float Fric_Torque_Threshold = -0.018f;
     // 摩擦轮速度判定发弹阈值, 超出则说明已经开机
-    const float Fric_Omega_Threshold = -FRICT_MOTOR_SPEED_SET + 4.0f;
+    const float Fric_Omega_Threshold = -390.0f;
     // 摩擦轮单次判定发弹确认时间, 超过这个时间则认为发射子弹
-    const uint32_t Fric_Torque_Confirm_Time = 30;  // 单位: ms
+    const uint32_t Fric_Torque_Confirm_Time = 40;  // 单位: ms
 
-    // 内部变量  
-
-    // 云台对底盘的偏航角度补偿量(单位: rad)
-    float gimbal_for_chassis_offset = 0.0f;
+    // 内部变量
 
     // 热量冷却系数, 每秒热量降低值
     float heat_cd = 30.0f;  
@@ -198,7 +171,7 @@ inline uint16_t robot_heat_fsm_class::get_totol_ammunition_num()
 
 /**
  * @brief 获取热量上限
- * @retval float: 热量上限
+ * @retval float: 
  */
 inline float robot_decision_class::get_heat_maximum() const
 {
@@ -207,7 +180,7 @@ inline float robot_decision_class::get_heat_maximum() const
 
 /**
  * @brief 获取热量冷却系数
- * @retval float: 热量冷却系数
+ * @retval float: 
  */
 inline float robot_decision_class::get_heat_cd() const
 {
@@ -216,34 +189,14 @@ inline float robot_decision_class::get_heat_cd() const
 
 /**
  * @brief 获取当前开火状态
- * @retval robot_fsm_fire_e: 当前开火状态
+ * @retval robot_fsm_fire_e: 
  */
 inline robot_fsm_fire_e robot_fire_fsm_class::get_now_fire_status() const
 {
     return now_fire_status;
 }
 
-/**
- * @brief 设置云台对底盘的偏航角度补偿量
- * @param offset 偏航角度补偿量 (单位: rad)
- */
-inline float robot_decision_class::get_gimbal_for_chassis_offset() const
-{
-    return gimbal_for_chassis_offset;
-}
-
-/**
- * @brief 设置云台对底盘的偏航角度补偿量
- * @param offset 偏航角度补偿量 (单位: rad)
- */
-inline void robot_decision_class::set_gimbal_for_chassis_offset(float __offset_yaw)
-{
-    gimbal_for_chassis_offset = __offset_yaw;
-}
-
 extern shoot_decision_source_t shoot_decision_source;  
-extern gimbal_decision_source_t gimbal_decision_source;  
-
 extern robot_decision_class robot_decision;
 
 void robot_data_transfer_analyze(uint8_t *buffer, uint16_t length);

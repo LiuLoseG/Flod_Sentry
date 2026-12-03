@@ -584,22 +584,16 @@ protected:
     // 常量
 
     // 驱动轮半径，m
-    static constexpr float Wheel_Radius = 0.0485f;
-
-    // ---- 轮心几何: 正方形 / 长方形布局通用, 换构型只改下面两项 ----
+    static constexpr float Wheel_Radius = 0.050f;
     // 轮心在机体系 X/Y 方向的投影, m: 前后半轴距 Lx / 左右半轮距 Ly
-    // 四轮对称布置: [0]=FL(+Lx,+Ly) [1]=RL(-Lx,+Ly) [2]=RR(-Lx,-Ly) [3]=FR(+Lx,-Ly)
-    // 注意是**半**轴距 / 半轮距 (轮心到中心线的距离), 不是整轴距 / 整轮距
-    static constexpr float Wheel_Projection_X = 0.12f;
-    static constexpr float Wheel_Projection_Y = 0.12f;
+    static constexpr float Wheel_Projection_X = 0.1715f;
+    static constexpr float Wheel_Projection_Y = 0.1715f;
     // 轮心坐标符号 (乘上 Lx / Ly 即得轮心 (x_i, y_i)), 供逆解/正解/位移解算的循环使用
     static constexpr float Wheel_Sign_X[4] = { 1.0f, -1.0f, -1.0f,  1.0f};
     static constexpr float Wheel_Sign_Y[4] = { 1.0f,  1.0f, -1.0f, -1.0f};
     // 轮心到底盘中心的径向距离平方 d² = Lx² + Ly², m²; 四轮相同 (对角轮心落在同一圆周上)
     // 角速度相关公式只用到 d², 因此全程不必开方: 逆解/力分配用轮心坐标 (x_i, y_i), 正解用 (x_i, y_i)/d²
-    static constexpr float Wheel_D2 = Wheel_Projection_X * Wheel_Projection_X
-                                    + Wheel_Projection_Y * Wheel_Projection_Y;
-
+    static constexpr float Wheel_D2 = Wheel_Projection_X * Wheel_Projection_X + Wheel_Projection_Y * Wheel_Projection_Y;
     // 编码器里程计位移累积死区, m: 单帧位移不足该值时只累积不积分, 累积到该值后一次吐出
     static constexpr float Odom_Linear_Deadband = 0.0001f;
     // 编码器里程计角度累积死区, rad: 同线位移, 抖动正负互抵不会触发
@@ -610,7 +604,7 @@ protected:
     static constexpr float Speed_Odom_Angle_Deadband = 0.05f;
 
     // 编码器零位角, rad: 编码器读数为 0 时轮子实际指向相对 +X 的偏差
-    static constexpr float Enc_Zero_Angle[4] = {-1.07455f, -0.02924f, 1.01923f, -3.11878f};
+    static constexpr float Enc_Zero_Angle[4] = {0.451757342f, 0.494708806f, 2.58705878f, 0.489339888f};
     // 底盘等效质量, kg (> 0);
     static constexpr float Chassis_Mass = 10.0f;
     // 底盘绕 Z 轴等效转动惯量, kg·m^2 (> 0)
@@ -638,7 +632,7 @@ protected:
     wheel_control_method_e control_method = Wheel_Speed_Control_Method;
 
     // 单轮轮端力矩上限, N·m (> 0); 力控直接对电机出力, 输出端必须留住这一层防过流
-    float max_wheel_torque = 4.9f;
+    float max_wheel_torque = 3.2f;
     // 力矩合力死区
     float force_deadband = 0.1f;
 

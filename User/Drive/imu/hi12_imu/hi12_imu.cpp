@@ -1,8 +1,10 @@
 /**
- * @file    hi12_imu.cpp
- * @brief   HiPNUC HI12 系列 IMU 协议解析
- * @note    基于官方 hipnuc_dec.c 逐字节状态机 + CRC16-CCITT
- *
+ * @file hi12_imu.cpp
+ * @author Robin Liu (19038200162@163.com)
+ * @brief 
+ * @date 2026-10-03
+ * @version 0.1
+ * @copyright HNAU-Robot (c) 2026
  * 协议帧:
  *  | SYNC1 | SYNC2 | LEN_L | LEN_H | CRC16_L | CRC16_H |  DATA...  |
  *  | 0x5A  | 0xA5  |  2B payload len (LE)  | CRC16 over all above   |
@@ -16,7 +18,7 @@
 
 volatile hi12_gyro hi12_data;
 
-/* ===========================================================================
+/**
  * CRC16-CCITT 查表 (poly=0x1021, init=0, 非反射, MSB优先)
  *
  * 表生成逻辑:
@@ -26,7 +28,7 @@ volatile hi12_gyro hi12_data;
  *           c = (c & 0x8000) ? (c << 1) ^ 0x1021 : (c << 1);
  *       table[i] = c;
  *   }
- * =========================================================================== */
+ */
 static const uint16_t crc16_ccitt_table[256] = {
     0x0000, 0x1021, 0x2042, 0x3063, 0x4084, 0x50A5, 0x60C6, 0x70E7,
     0x8108, 0x9129, 0xA14A, 0xB16B, 0xC18C, 0xD1AD, 0xE1CE, 0xF1EF,
@@ -79,18 +81,18 @@ void hi12_gyro::crc16_ccitt(uint16_t *crc, const uint8_t *buf, uint32_t len)
     *crc = c;
 }
 
-/* ===========================================================================
- * 逐字节输入 — 状态机核心 (参照官方 hipnuc_input)
- *
- * 状态:
+/**
+ * @brief 逐字节输入 — 状态机核心 (参照官方 hipnuc_input)
+ * @param data 
+ * @retval int8_t: 
+ * @note 状态:
  *   nbyte==0  搜索 SYNC, 匹配后 nbyte=2
  *   nbyte 2~5 填充帧头 (LEN + CRC16)
  *   nbyte==6  提取 payload_len, 校验合法性
  *   nbyte >6  填充数据载荷
  *   nbyte >= CH_HDR_SIZE + payload_len  收完一帧 → CRC16 → 解析
- *
- * @return 1=解码成功  0=等待更多数据  -1=错误(已自动复位)
- * =========================================================================== */
+ @return 1=解码成功  0=等待更多数据  -1=错误(已自动复位)
+ */
 int8_t hi12_gyro::feed_byte(uint8_t data) volatile
 {
     /* ---- 搜索 SYNC ---- */
@@ -124,9 +126,7 @@ int8_t hi12_gyro::feed_byte(uint8_t data) volatile
     return decode();
 }
 
-/* ===========================================================================
- * 帧解码 — CRC16 校验 → 解析载荷
- * =========================================================================== */
+// 帧解码 — CRC16 校验 → 解析载荷
 int8_t hi12_gyro::decode() volatile
 {
     uint16_t crc = 0;
@@ -143,9 +143,9 @@ int8_t hi12_gyro::decode() volatile
     return 1;
 }
 
-/* ===========================================================================
- * 载荷解析 — 遍历 tagged 子包 (参照官方 parse_data)
- * =========================================================================== */
+/**
+ * @brief 载荷解析 — 遍历 tagged 子包 (参照官方 parse_data)
+ */
 void hi12_gyro::parse_payload() volatile
 {
     const uint8_t *p = (const uint8_t *)raw_buf + CH_HDR_SIZE;
@@ -162,6 +162,7 @@ void hi12_gyro::parse_payload() volatile
         case HIPNUC_ID_HI91:
             memcpy((void *)&hi91, p + ofs, sizeof(hi91_t));
             ofs += sizeof(hi91_t);
+            update_yaw_total();
             break;
 
         case HIPNUC_ID_HI81:
@@ -213,9 +214,35 @@ void hi12_gyro::parse_payload() volatile
     }
 }
 
-/* ===========================================================================
- * 公开接口
- * =========================================================================== */
+/**
+ * @brief 更新多圈航向角
+ */
+void hi12_gyro::update_yaw_total() volatile
+{
+    const float yaw = hi91.yaw;
+
+    // 首帧,以当前 yaw 作为多圈角的基准
+    if (!yaw_total_valid) {
+        yaw_total_deg   = yaw;
+        yaw_prev_deg    = yaw;
+        yaw_total_valid = true;
+        return;
+    }
+
+    float delta = yaw - yaw_prev_deg;
+    if (delta > 180.0f) 
+    {
+        delta -= 360.0f;
+    } 
+
+    else if (delta < -180.0f) 
+    {
+        delta += 360.0f;
+    }
+
+    yaw_total_deg += delta;
+    yaw_prev_deg   = yaw;
+}
 
 /**
  * @brief 初始化
@@ -229,6 +256,19 @@ void hi12_gyro::init(uart_manger_object *uart_manager) volatile
     memset((void *)&hi91,   0, sizeof(hi91));
     memset((void *)&hi81,   0, sizeof(hi81));
     memset((void *)&hi83,   0, sizeof(hi83));
+
+    // 复位多圈航向角
+    yaw_total_deg   = 0.0f;
+    yaw_prev_deg    = 0.0f;
+    yaw_total_valid = false;
+}
+
+/**
+ * @brief 以当前 yaw 为基准重新起算多圈航向角
+ */
+void hi12_gyro::reset_yaw_total() volatile
+{
+    yaw_total_valid = false;
 }
 
 /**

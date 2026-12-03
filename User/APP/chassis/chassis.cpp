@@ -135,6 +135,8 @@ void chassis_init(void)
     {
         chassis.pid_steer_angle[i].init(12.8f, 0.00f, 0.002f, 0.0f, 1.0f, 6.8f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机角度环PID初始化
         chassis.pid_steer_omega[i].init(0.105f, 0.95f, 0.0f, 0.0f, 0.5f, 1.2f, 0.001f, 0.0f, 1.5f, 0.0f, 0.0f, PID_D_First_ENABLE, PID_D_Filter_ENABLE); // 电机速度环PID初始化
+        // chassis.pid_steer_angle[i].init(0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 6.8f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机角度环PID初始化
+        // chassis.pid_steer_omega[i].init(0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 1.2f, 0.001f, 0.0f, 1.5f, 0.0f, 0.0f, PID_D_First_ENABLE, PID_D_Filter_ENABLE); // 电机速度环PID初始化
     }
 #if CHASSIS_CONTROL_METHOD
     // 底盘加速度环PID控制初始化
@@ -147,6 +149,7 @@ void chassis_init(void)
     for (uint8_t i = 0; i < 4; i++)
     {
         chassis.pid_wheel_omega[i].init(0.92f, 0.12f, 0.0f, 0.0f, 0.5f, 3.2f, 0.002f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
+        // chassis.pid_wheel_omega[i].init(0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 3.2f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
     }
 
     // 6. 初始化底盘功率控制
@@ -207,7 +210,7 @@ void chassis_init(void)
 void chassis_update_mode(void)
 {
 
-#if ROBOT_AMOUNT_BOARD
+#if ROBOT_AMOUNT_BOARD == 1    // 单板  
 
     switch (chassis.crsf->get_left_toggle())
     {
@@ -224,7 +227,7 @@ void chassis_update_mode(void)
             break;
     }
 
-#else
+#elif ROBOT_AMOUNT_BOARD == 2   // 双板
 
     // 高四位表示底盘控制方式(无力/手动/导航自动/程序自动)
     switch ((chassis.decision->can_board_communication.get_control_mode() >> 4) & 0xF)
@@ -460,8 +463,8 @@ void chassis_overall_mobile_control(void)
     }
 
     // 旋转矩阵的单位正余弦x,y分量(使用最新的target_robot_speed和yaw_angular_offset)
-    cos_deflection = arm_cos_f32(chassis.yaw_angular_offset);
-    sin_deflection = arm_sin_f32(chassis.yaw_angular_offset);
+    cos_deflection = arm_cos_f32(-chassis.yaw_angular_offset);
+    sin_deflection = arm_sin_f32(-chassis.yaw_angular_offset);
 
     // 将目标速度进行旋转矩阵变换，从云台坐标系转换到底盘坐标系
     chassis.map_robot_speed.vx = chassis.target_robot_speed.vx * cos_deflection - chassis.target_robot_speed.vy * sin_deflection; // 将目标速度进行旋转矩阵变换
@@ -491,7 +494,7 @@ void chassis_overall_mobile_control(void)
 void chassis_motor_calculate(void)
 {
     // 更新底盘整体运动学参数
-    chassis.steer_wheel.update_robot_state(chassis.target_robot_speed, chassis.now_mode);
+    chassis.steer_wheel.update_robot_state(chassis.slope_output_speed, chassis.now_mode);
 
 #if CHASSIS_CONTROL_METHOD  // 力控启动
     chassis.pid_chassis_accel[0].set_target(chassis.slope_output_speed.vx); // 设置底盘加速度环的目标值为底盘的期望速度
@@ -784,7 +787,6 @@ extern "C" void chassis_task(void *argument)
 {
     // 初始化底盘相关参数和电机
     chassis_init(); 
-    // chassis_init_test(); // 初始化底盘相关参数和电机(测试用)
 
     // 延时等待底盘初始化完成
     osDelay(1000); 

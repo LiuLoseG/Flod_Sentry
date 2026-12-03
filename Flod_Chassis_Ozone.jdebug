@@ -5,7 +5,7 @@
 **********************************************************************
 
 File          : 
-Created       : 20. Oct 2026 23:58
+Created       : 01. Dec 2026 15:57
 Ozone Version : V3.40c
 */
 
@@ -22,8 +22,8 @@ void OnProjectLoad (void) {
   //
   // Dialog-generated settings
   //
-  Project.AddPathSubstitute ("C:/Users/35928/Desktop/Flod_Sentry", "$(ProjectDir)");
-  Project.AddPathSubstitute ("c:/users/35928/desktop/flod_sentry", "$(ProjectDir)");
+  Project.AddPathSubstitute ("C:/Users/35928/Desktop/Flod_Chassis", "$(ProjectDir)");
+  Project.AddPathSubstitute ("c:/users/35928/desktop/flod_chassis", "$(ProjectDir)");
   Project.SetDevice ("STM32H723VG");
   Project.SetHostIF ("USB", "63728769");
   Project.SetTargetIF ("SWD");
@@ -32,7 +32,7 @@ void OnProjectLoad (void) {
   //
   // User settings
   //
-  Edit.SysVar (VAR_HSS_SPEED, FREQ_100_HZ);
+  Edit.SysVar (VAR_HSS_SPEED, FREQ_500_HZ);
   File.Open ("$(ProjectDir)/build/Debug/infantry.elf");
   Project.SetOSPlugin ("FreeRTOSPlugin_Cortex-M");
 }
