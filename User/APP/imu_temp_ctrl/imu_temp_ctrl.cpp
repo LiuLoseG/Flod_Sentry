@@ -67,7 +67,7 @@
 #define IMU_TRIM_SEED_RATE_MAX          0.15f           // rad/s, 单帧角速度模长上限
 
 /*------------------------------ 加速度计 ------------------------------*/
-#define IMU_GRAVITY_ACCEL_M_S2          9.80665f        // 重力加速度, m/s^2
+#define IMU_GRAVITY_ACCEL_M_S2          9.79150f        // 重力加速度, m/s^2
 #define IMU_STILL_ACCEL_TOL             0.5f            // m/s^2, 静止判定加速度模长偏差
 #define IMU_STILL_ACCEL_LPF_S           0.20f           // s, 静止判定用加速度模长低通时间常数
 #define IMU_LEVER_GYRO_LPF_S            0.004f          // s, 供角加速度差分的陀螺低通时间常数
@@ -85,7 +85,7 @@
 #define IMU_TEMP_STABLE_SPAN_S          3.0f            // 温度稳定持续时间, s
 #define IMU_TEMP_WAIT_TIMEOUT_S         120.0f          // 自标定等待温度超时, s
 #define IMU_TEMP_PID_KP                 75.0f
-#define IMU_TEMP_PID_KI                 0.0125f
+#define IMU_TEMP_PID_KI                 0.025f
 #define IMU_TEMP_PID_KD                 0.0f
 #define IMU_TEMP_PID_OUT_MAX            1500.0f         // 加热输出上限
 #define IMU_TEMP_PID_INTEGRAL_LIMIT     400000.0f       // 误差积分累加上限
@@ -132,7 +132,7 @@ static float last_heater_duty = 0.0f;
 
 // 手动试验校准参数: 偏置/刻度作用于原始数据，杆臂坐标为 BMI088 芯片自身坐标系
 static imu_calibration_t imu_calibration = {
-    {0.00311819697f, -0.0020824729f, 0.00345102255f},
+    {0.00286908774f, -0.00197225623f, 0.0034267751f},
     {1.0f, 1.0f, 0.9936f},
     {0.0f, 0.0f, 0.0f},
     {1.0f, 1.0f, 1.0f},
