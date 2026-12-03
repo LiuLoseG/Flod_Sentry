@@ -3,9 +3,7 @@
 #include "bsp_uart.h"
 #include <string.h>
 
-/*===========================================================================
- * HiPNUC 协议常量
- *===========================================================================*/
+// HiPNUC 协议常量
 #define CHSYNC1              (0x5A)          /* 帧同步码1 */
 #define CHSYNC2              (0xA5)          /* 帧同步码2 */
 #define CH_HDR_SIZE          (0x06)          /* 帧头: SYNC(2)+LEN(2)+CRC16(2) */
@@ -25,10 +23,6 @@
 #ifndef GRAVITY
 #define GRAVITY (9.8f)
 #endif
-
-/*===========================================================================
- * 数据结构: 协议数据包 (全部 __packed__)
- *===========================================================================*/
 
 /**
  * @brief HI12与MCU通信连接状态
@@ -172,9 +166,7 @@ typedef struct __attribute__((__packed__))
     float       gnss_vel[3];
 } hi83_t;
 
-/*===========================================================================
- * HI12 传感器驱动类
- *===========================================================================*/
+// HI12 传感器驱动类
 class hi12_gyro
 {
 public:
@@ -206,6 +198,9 @@ public:
     inline float roll()  volatile { return hi91.roll; }
     inline float pitch() volatile { return hi91.pitch; }
     inline float yaw()   volatile { return hi91.yaw; }
+
+    inline float yaw_total() volatile { return yaw_total_deg; }
+    void reset_yaw_total() volatile;
 
     inline float quat_w() volatile { return hi91.quat[0]; }
     inline float quat_x() volatile { return hi91.quat[1]; }
@@ -240,9 +235,9 @@ public:
 
 protected:
     /* ---- 状态机 ---- */
-    int      nbyte;                            /* 已收字节数 */
-    int      payload_len;                      /* 数据载荷长度 */
-    uint8_t  raw_buf[HIPNUC_MAX_RAW_SIZE];     /* 帧缓冲区 */
+    int      nbyte;                            // 已收字节数
+    int      payload_len;                      // 数据载荷长度
+    uint8_t  raw_buf[HIPNUC_MAX_RAW_SIZE];     // 帧缓冲区
 
     // HI12与MCU通信连接状态
     HI12_Connection_Status_t hi12_status = HI12_Connection_Status_Disable;
@@ -257,6 +252,11 @@ protected:
     hi81_t   hi81;
     hi83_t   hi83;
 
+    /* ---- 多圈航向角 (deg) ---- */
+    float yaw_total_deg = 0.0f;             // 连续累加的航向角
+    float yaw_prev_deg  = 0.0f;             // 上一帧 yaw, 用于检测 ±180° 跨越
+    bool  yaw_total_valid = false;          // 是否已建立基准 
+
     /* ---- UART ---- */
     uart_manger_object *hi12_uart_mgr;
 
@@ -264,6 +264,7 @@ protected:
     int8_t  feed_byte(uint8_t data) volatile;
     int8_t  decode() volatile;
     void parse_payload() volatile;
+    void update_yaw_total() volatile;
 
     static void crc16_ccitt(uint16_t *crc, const uint8_t *buf, uint32_t len);
 

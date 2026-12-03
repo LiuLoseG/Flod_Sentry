@@ -70,11 +70,17 @@ void shoot_init(void)
     shoot.trigger_motor.init(&hfdcan2, Motor_DJI_ID_0x203, DJI_Motor_Control_Method_Omega, 268.0f/17.0f);
 
     //pid初始化
-    shoot.fric_r_motor.pid_omega.init(0.00135f, 0.0f, 0.0f, 0.0f, 5.0f, 20.0f);
-    shoot.fric_l_motor.pid_omega.init(0.00135f, 0.0f, 0.0f, 0.0f, 5.0f, 20.0f);
+    // shoot.fric_r_motor.pid_omega.init(0.00135f, 0.0f, 0.0f, 0.0f, 5.0f, 20.0f);
+    // shoot.fric_l_motor.pid_omega.init(0.00135f, 0.0f, 0.0f, 0.0f, 5.0f, 20.0f);
 
-    shoot.trigger_motor.pid_angle.init(22.0f, 0.0f, 0.0f, 0.0f, 5.0f, 35.0f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE);
-    shoot.trigger_motor.pid_omega.init(0.68f, 1.5f, 0.0f, 0.0f, 1.2f, 3.0f, 0.001f, 0.02f, 0.52f, 0.865f, 0.98f, PID_D_First_ENABLE);
+    shoot.fric_r_motor.pid_omega.init(0.0f, 0.0f, 0.0f, 0.0f, 5.0f, 20.0f);
+    shoot.fric_l_motor.pid_omega.init(0.0f, 0.0f, 0.0f, 0.0f, 5.0f, 20.0f);
+
+    // shoot.trigger_motor.pid_angle.init(22.0f, 0.0f, 0.0f, 0.0f, 5.0f, 35.0f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE);
+    // shoot.trigger_motor.pid_omega.init(0.68f, 1.5f, 0.0f, 0.0f, 1.2f, 3.0f, 0.001f, 0.02f, 0.52f, 0.865f, 0.98f, PID_D_First_ENABLE);
+
+    shoot.trigger_motor.pid_angle.init(0.0f, 0.0f, 0.0f, 0.0f, 5.0f, 35.0f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE);
+    shoot.trigger_motor.pid_omega.init(0.0f, 0.0f, 0.0f, 0.0f, 1.2f, 3.0f, 0.001f, 0.02f, 0.52f, 0.865f, 0.98f, PID_D_First_ENABLE);
 
     // 斜坡函数初始化，摩擦轮电机转速缓慢上升
     shoot.fric_r_slope.init(0.12f, 0.12f, Slope_First_REAL);
@@ -470,7 +476,7 @@ void shoot_motor_calculate(void)
     // 拨盘电机控制计算
     shoot.trigger_motor.internal_calculate_callback(); 
 
-    bsp_can_1_to_4_transmit(&hfdcan2, 0x200, can2_0x200_tx_data, Can_Transmit_Frequency_Div1);
+    // bsp_can_1_to_4_transmit(&hfdcan2, 0x200, can2_0x200_tx_data, Can_Transmit_Frequency_Div1);
 }
 
 /**
@@ -493,7 +499,7 @@ void shoot_motor_parameter_test(void)
     shoot.target_value.trigger_angle = wave_generator_calc(&trigger_wave);
     shoot.trigger_motor.set_target_angle(shoot.target_value.trigger_angle);
     shoot.trigger_motor.internal_calculate_callback();
-    bsp_can_1_to_4_transmit(&hfdcan2, 0x200, can2_0x200_tx_data, Can_Transmit_Frequency_Div1);
+    // bsp_can_1_to_4_transmit(&hfdcan2, 0x200, can2_0x200_tx_data, Can_Transmit_Frequency_Div1);
 }
 
 /**

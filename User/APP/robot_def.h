@@ -30,7 +30,6 @@
 
 /*--------------------------Small_Yaw-------------------------------*/     
 
-#define SMALL_YAW_MAX_INCREASE_ANGLE 0.3f // 小yaw轴最大角度增量 (单位: rad)
 #define SMALL_YAW_DOWN_MIN_ANGLE -0.02631736f // -1.71288121f - SMALL_YAW_MOTOR_MID_ANGLE = -0.02631736小yaw轴向下时的最小角度 (单位: rad)
 #define SMALL_YAW_DOWN_MAX_ANGLE 0.02631736f // -1.66024649 - SMALL_YAW_MOTOR_MID_ANGLE = 0.02631736小yaw轴向下时的最大角度 (单位: rad)
 
@@ -38,7 +37,7 @@
 #define SMALL_YAW_MIN_OFFSET -0.32695707f       // 云台YAW轴限辐，-2.05352092 - SMALL_YAW_MOTOR_MID_ANGLE = -0.36695707 留0.04f的余量       
 #define SMALL_YAW_MAX_OFFSET 0.50f         // 云台YAW轴限辐，-1.27080715 - SMALL_YAW_MOTOR_MID_ANGLE = 0.4157567 留0.04f的余量  
 
-#define SMALL_YAW_ANGLE_INCREMENT_RATION 0.0035f // 小yaw电机单次角度增量系数 (单位: rad/单位输入)
+#define SMALL_YAW_ANGLE_INCREMENT_RATION 0.0025f // 小yaw电机单次角度增量系数 (单位: rad/单位输入)
 
 #define SMALL_YAW_TORQUE_LIMIT 2.5f             // 小yaw电机扭矩限幅 (单位: N·m)
 
@@ -57,6 +56,8 @@
 /*----------------------------Big_Yaw-------------------------------*/   
 
 #define BIG_YAW_SCAN_OMEGA 1.0f                         // 大yaw扫描角速度 (单位: rad/s)
+#define BIG_YAW_MOTOR_MID_ANGLE -1.12086f               // 大yaw电机中间位置角度 (单位: rad)
+#define BIG_YAW_ANGLE_INCREMENT_RATION 0.0025f          // 大yaw电机单次角度增量系数 (单位: rad/单位输入)
 
 /*----------------------------Big_Pitch-----------------------------*/  
 

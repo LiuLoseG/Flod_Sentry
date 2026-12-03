@@ -348,7 +348,7 @@ void gimbal_init(void)
     gimbal.small_yaw_motor.init(&hfdcan1, 0x11, 0x01, Motor_DM_Control_Method_Normal_MIT, 3.1415926f, 30.0f, 10.0f);
     gimbal.small_pitch_motor.init(&hfdcan1, 0x12, 0x02, Motor_DM_Control_Method_Normal_MIT, 3.1415926f, 30.0f, 10.0f);
     gimbal.big_pitch_motor.init(&hfdcan1, 0x13, 0x03, Motor_DM_Control_Method_Normal_MIT, 3.1415926f, 30.0f, 10.0f);
-    gimbal.big_yaw_motor.init(&hfdcan2, 0x14, 0x04, Motor_DM_Control_Method_Normal_MIT, 3.1415926f, 30.0f, 10.0f);
+    gimbal.big_yaw_motor.init(&hfdcan3, 0x14, 0x04, Motor_DM_Control_Method_Normal_MIT, 3.1415926f, 30.0f, 10.0f);
 
     // 初始化控制低通滤波器
     gimbal.chassis_angular_filter.init(5.0f, 0.001f);
@@ -376,8 +376,8 @@ void gimbal_init(void)
     gimbal.rc_small_pitch_pid.angle.init(12.85f, 0.0f, 0.05f, 0.0f, 0.5f, 10.0f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
     gimbal.rc_small_pitch_pid.speed.init(0.52f, 0.0f, 0.0f, 0.0f, 0.65f, 10.0f, 0.001f, 0.0f, 0.45f, 0.82f, 0.88f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
 
-    gimbal.rc_big_yaw_pid.angle.init(0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 10.0f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE,PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
-    gimbal.rc_big_yaw_pid.speed.init(0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 10.0f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
+    gimbal.rc_big_yaw_pid.angle.init(8.85f, 0.0f, 0.0025f, 0.0f, 0.5f, 10.0f, 0.001f, 0.0f, 0.25f, 0.42f, 0.5f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
+    gimbal.rc_big_yaw_pid.speed.init(0.82f, 0.0f, 0.0f, 0.0f, 0.5f, 0.8f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
 
     gimbal.rc_big_pitch_pid.angle.init(11.25f, 1.2f, 0.12f, 0.0f, 1.2f, 10.0f, 0.001f, 0.0f, 0.82f, 1.45f, 1.98f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
     gimbal.rc_big_pitch_pid.speed.init(0.65f, 1.65f, 0.0f, 0.0f, 1.2f, 5.0f, 0.001f, 0.0f, 0.58f, 1.52f, 1.8f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
@@ -388,13 +388,13 @@ void gimbal_init(void)
 
     gimbal.pc_small_pitch_pid.angle.init(10.85f, 0.0f, 0.05f, 0.0f, 0.5f, 10.0f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
     // gimbal.pc_small_pitch_pid.speed.init(0.65f, 0.23f, 0.0f, 0.0f, 0.65f, 10.0f, 0.001f, 0.0f, 0.45f, 0.82f, 0.86f, PID_D_First_ENABLE, PID_Anti_Windup_DISABLE);
-    gimbal.pc_small_pitch_pid.speed.init(0.35f, 0.58f, 0.0f, 0.0f, 0.65f, 10.0f, 0.001f, 0.0f, 0.45f, 0.82f, 0.88f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
+    gimbal.pc_small_pitch_pid.speed.init(0.35f, 0.58f, 0.0f, 0.0f, 0.65f, 3.5f, 0.001f, 0.0f, 0.45f, 0.82f, 0.88f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
 
-    gimbal.pc_big_yaw_pid.angle.init(0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 10.0f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
-    gimbal.pc_big_yaw_pid.speed.init(0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 10.0f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
+    gimbal.pc_big_yaw_pid.angle.init(8.85f, 0.0f, 0.0025f, 0.0f, 0.5f, 10.0f, 0.001f, 0.0f, 0.25f, 0.42f, 0.5f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
+    gimbal.pc_big_yaw_pid.speed.init(0.82f, 0.0f, 0.0f, 0.0f, 0.5f, 0.8f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
 
     gimbal.pc_big_pitch_pid.angle.init(11.25f, 1.2f, 0.12f, 0.0f, 1.2f, 10.0f, 0.001f, 0.0f, 0.82f, 1.45f, 1.98f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
-    gimbal.pc_big_pitch_pid.speed.init(0.65f, 1.65f, 0.0f, 0.0f, 1.2f, 5.0f, 0.001f, 0.0f, 0.58f, 1.52f, 1.8f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
+    gimbal.pc_big_pitch_pid.speed.init(0.65f, 1.65f, 0.0f, 0.0f, 1.2f, 4.0f, 0.001f, 0.0f, 0.58f, 1.52f, 1.8f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
 
     gimbal.big_yaw_omega_slope.init(0.001f, 0.001f, Slope_First_REAL);
     
@@ -417,7 +417,7 @@ void gimbal_init(void)
     can_distribution_register(1, 0x11, small_yaw_motor_rx_client);
     can_distribution_register(1, 0x12, small_pitch_motor_rx_client);
     can_distribution_register(1, 0x13, big_pitch_motor_rx_client);
-    can_distribution_register(2, 0x14, big_yaw_motor_rx_client);
+    can_distribution_register(3, 0x14, big_yaw_motor_rx_client);
 
     // 注册电机离线检测回调函数到安全守护进程
     SAFE_DAEMON_PROCESS_REGISTER("small_yaw_motor", gimbal.small_yaw_motor, SAFE_DAEMON_PROCESS_PERIOD_MOTOR_MS);
@@ -427,6 +427,7 @@ void gimbal_init(void)
 
     // 初始化云台模式
     gimbal.big_pitch_ready = false;
+    gimbal.big_yaw_fold_target_valid = false;
     gimbal.control_ready = false;
     gimbal.now_method = Gimbal_Method_Zero_Force;
     gimbal.last_method = Gimbal_Method_Zero_Force;
@@ -507,6 +508,7 @@ void gimbal_update_measure(void)
     gimbal.now_val.small_yaw_angle = gimbal.small_yaw_motor.get_total_angle() - SMALL_YAW_MOTOR_MID_ANGLE;
     gimbal.now_val.small_pitch_angle = gimbal.hi12_imu->roll() * BASIC_MATH_DEG_TO_RAD;
     gimbal.now_val.big_yaw_angle = gimbal.small_yaw_motor.get_total_angle() - SMALL_YAW_MOTOR_MID_ANGLE;
+    // gimbal.now_val.big_yaw_angle = gimbal.big_yaw_motor.get_total_angle();
     gimbal.now_val.big_pitch_angle = gimbal.big_pitch_motor.get_total_angle();    
 
     gimbal.ffd_val.chassis_angular = gimbal.decision->can_board_communication.get_chassis_angular();
@@ -609,6 +611,9 @@ static void gimbal_switch_clear_condition(void)
     gimbal.target_val.big_yaw_angle = gimbal.now_val.big_yaw_angle;
     gimbal.target_val.big_pitch_angle = gimbal.now_val.big_pitch_angle;
 
+    // 目标被重新锚定到当前值, 折叠状态的大yaw目标需要等下一拍用IMU反馈重新对齐
+    gimbal.big_yaw_fold_target_valid = false;
+
     gimbal.target_val.small_yaw_omega = 0.0f;
     gimbal.target_val.small_pitch_omega = 0.0f;
     gimbal.target_val.big_yaw_omega = 0.0f;
@@ -671,7 +676,7 @@ void gimbal_control_decision(void)
 
                 // 小yaw
                 {
-                    float delta = basic_math_constrain(gimbal.target_val.gimbal_yaw_angle - gimbal.now_val.gimbal_yaw_angle, -SMALL_YAW_MAX_INCREASE_ANGLE, SMALL_YAW_MAX_INCREASE_ANGLE);
+                    float delta = basic_math_loop_constrain(gimbal.target_val.gimbal_yaw_angle - gimbal.now_val.gimbal_yaw_angle, -PI, PI);
                     gimbal.target_val.small_yaw_angle = basic_math_constrain(gimbal.now_val.small_yaw_angle + delta, SMALL_YAW_MIN_OFFSET, SMALL_YAW_MAX_OFFSET);
                 }
 
@@ -698,20 +703,38 @@ void gimbal_control_decision(void)
 
             else
             {
-                gimbal.now_val.big_yaw_angle = gimbal.big_yaw_motor.get_now_angle();
-                float yaw_angle_increment = basic_math_dead_constrain(gimbal.crsf->get_left_x(), -1.0f, 1.0f, 0.065f) * SMALL_YAW_ANGLE_INCREMENT_RATION;
+                gimbal.now_val.big_yaw_angle = -gimbal.now_val.gimbal_yaw_angle;
 
-                gimbal.target_val.gimbal_yaw_angle = gimbal.now_val.gimbal_yaw_angle;
+                if(gimbal.last_big_pitch_ready == true)
+                {
+                    gimbal_switch_clear_condition();
+                    gimbal.big_yaw_fold_target_valid = true;
+                }
+
+                else if(gimbal.big_yaw_fold_target_valid == false)
+                {
+                    // 上电/切模式后的第一拍: 目标直接对齐当前IMU航向, 保证首拍误差为零
+                    gimbal.target_val.big_yaw_angle = gimbal.now_val.big_yaw_angle;
+                    gimbal.rc_big_yaw_pid.angle.pid_clear();
+                    gimbal.rc_big_yaw_pid.speed.pid_clear();
+                    gimbal.big_yaw_fold_target_valid = true;
+                }
+
+                else 
+                {
+                    float big_yaw_angle_increment = basic_math_dead_constrain(gimbal.crsf->get_left_y(), -1.0f, 1.0f, 0.065f) * BIG_YAW_ANGLE_INCREMENT_RATION;
+                    // 遥控器控制大yaw角度: 相对当前角累加增量, 并回卷到[-PI, PI], 避免目标在±PI处跳变
+                    gimbal.target_val.big_yaw_angle = basic_math_loop_constrain(gimbal.target_val.big_yaw_angle - gimbal.now_val.big_yaw_angle - big_yaw_angle_increment, -PI, PI) + gimbal.now_val.big_yaw_angle;
+                }
+
                 gimbal.target_val.small_yaw_angle = 0.0f;
                 gimbal.target_val.small_pitch_angle = 0.0f;
-                gimbal.target_val.big_yaw_angle = basic_math_loop_constrain(gimbal.target_val.big_yaw_angle - gimbal.now_val.big_yaw_angle + yaw_angle_increment, -PI, PI) + gimbal.now_val.big_yaw_angle;
             }
 
             if(gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Down)
             {
                 gimbal.target_val.small_yaw_angle = 0.0f;
                 gimbal.target_val.small_pitch_angle = gimbal_limit_target_step(gimbal.target_val.small_pitch_angle, 0.0f, GIMBAL_SMALL_PITCH_RETURN_STEP_RAD);
-                gimbal.target_val.gimbal_yaw_angle = gimbal.now_val.gimbal_yaw_angle;
             }
 
             // 大pitch
@@ -719,7 +742,6 @@ void gimbal_control_decision(void)
             {
                 gimbal.target_val.big_pitch_angle = BIG_PITCH_START_ANGLE;
             }
-
             else if (gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Up)
             {
                 gimbal.target_val.big_pitch_angle = BIG_PITCH_MOTOR_TAG_ANGLE;
@@ -745,6 +767,7 @@ void gimbal_control_decision(void)
                 {
                     gimbal_switch_clear_condition();
                 }   
+
                 else
                 {
                     if(gimbal.big_pitch_ready)
@@ -792,30 +815,57 @@ void gimbal_control_decision(void)
                             }
                         }
                         gimbal.target_val.small_pitch_angle = basic_math_constrain(gimbal.target_val.small_pitch_angle, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MIN_OFFSET, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MAX_OFFSET);
+
+                        // 大yaw
+                        gimbal.target_val.big_yaw_omega = BIG_YAW_SCAN_OMEGA;
                     }
 
                     else
                     {
+                        gimbal.now_val.big_yaw_angle = -gimbal.now_val.gimbal_yaw_angle;
+
+                        if(gimbal.last_big_pitch_ready == true)
+                        {
+                            gimbal_switch_clear_condition();
+                            gimbal.big_yaw_fold_target_valid = true;
+                        }
+
+                        else if(gimbal.big_yaw_fold_target_valid == false)
+                        {
+                            // 上电/切模式后的第一拍: 目标直接对齐当前IMU航向, 保证首拍误差为零
+                            gimbal.target_val.big_yaw_angle = gimbal.now_val.big_yaw_angle;
+                            gimbal.rc_big_yaw_pid.angle.pid_clear();
+                            gimbal.rc_big_yaw_pid.speed.pid_clear();
+                            gimbal.big_yaw_fold_target_valid = true;
+                        }
+
+                        else 
+                        {
+                            // 为大yaw提供一个转动控制接口
+                            float big_yaw_angle_increment = basic_math_dead_constrain(gimbal.crsf->get_left_y(), -1.0f, 1.0f, 0.065f) * BIG_YAW_ANGLE_INCREMENT_RATION;
+                            gimbal.target_val.big_yaw_angle = basic_math_loop_constrain(gimbal.target_val.big_yaw_angle - gimbal.now_val.big_yaw_angle - big_yaw_angle_increment, -PI, PI) + gimbal.now_val.big_yaw_angle;
+                        }
+
                         // 小yaw、小pitch保持当前位置
                         gimbal.target_val.small_yaw_angle = 0.0f;
                         gimbal.target_val.small_pitch_angle = 0.0f;
                     }
 
-                    // 大yaw
-                    gimbal.target_val.big_yaw_omega = BIG_YAW_SCAN_OMEGA;
+                    // 小yaw、小pitch折叠
+                    if(gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Down)
+                    {
+                        gimbal.target_val.small_yaw_angle = 0.0f;
+                        gimbal.target_val.small_pitch_angle = gimbal_limit_target_step(gimbal.target_val.small_pitch_angle, 0.0f, GIMBAL_SMALL_PITCH_RETURN_STEP_RAD);
+                    }
 
                     // 大pitch
-                    if (gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Up)
-                    {
-                        gimbal.target_val.big_pitch_angle = BIG_PITCH_MOTOR_TAG_ANGLE;
-                    }
-                    else if (gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Down)
+                    if ((gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Down) && (basic_math_abs(gimbal.now_val.small_yaw_angle) < SMALL_YAW_DOWN_MAX_ANGLE) && (basic_math_abs(gimbal.now_val.small_pitch_angle) < 0.045f))
                     {
                         gimbal.target_val.big_pitch_angle = BIG_PITCH_START_ANGLE;
                     }
-                    else
+                    else if (gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Up)
                     {
-                        gimbal.target_val.big_pitch_angle = gimbal.now_val.big_pitch_angle;
+                        gimbal.target_val.big_pitch_angle = BIG_PITCH_MOTOR_TAG_ANGLE;
                     }
                 }
             }
@@ -859,29 +909,48 @@ void gimbal_control_decision(void)
 
                     else 
                     {
-                        gimbal.now_val.big_yaw_angle = gimbal.big_yaw_motor.get_now_angle();
-                        gimbal.target_val.gimbal_yaw_angle = basic_math_loop_constrain(gimbal.input_fil_val.yaw_angle, -PI, PI);
-                        float delta = basic_math_loop_constrain(gimbal.target_val.gimbal_yaw_angle - gimbal.now_val.gimbal_yaw_angle, -PI, PI);
-                        // 小yaw
+                        gimbal.now_val.big_yaw_angle = -gimbal.now_val.gimbal_yaw_angle;
+
+                        if(gimbal.last_big_pitch_ready == true)
+                        {
+                            gimbal_switch_clear_condition();
+                            gimbal.big_yaw_fold_target_valid = true;
+                        }
+
+                        else if(gimbal.big_yaw_fold_target_valid == false)
+                        {
+                            // 上电/切模式后的第一拍: 目标直接对齐当前IMU航向, 保证首拍误差为零
+                            gimbal.target_val.big_yaw_angle = gimbal.now_val.big_yaw_angle;
+                            gimbal.rc_big_yaw_pid.angle.pid_clear();
+                            gimbal.rc_big_yaw_pid.speed.pid_clear();
+                            gimbal.big_yaw_fold_target_valid = true;
+                        }
+
+                        else 
+                        {
+                            float big_yaw_angle_increment = basic_math_loop_constrain(gimbal.input_fil_val.yaw_angle - gimbal.now_val.gimbal_yaw_angle, -PI, PI);
+                            // 遥控器控制大yaw角度: 相对当前角累加增量, 并回卷到[-PI, PI], 避免目标在±PI处跳变
+                            gimbal.target_val.big_yaw_angle = basic_math_loop_constrain(gimbal.target_val.big_yaw_angle - gimbal.now_val.big_yaw_angle - big_yaw_angle_increment, -PI, PI) + gimbal.now_val.big_yaw_angle;
+                        }
+
                         gimbal.target_val.small_yaw_angle = 0.0f;
-                        // 大yaw
-                        gimbal.target_val.big_yaw_angle = gimbal.now_val.big_yaw_angle + delta;
-                        // 小pitch
                         gimbal.target_val.small_pitch_angle = 0.0f;
                     }
 
-                    // 大pitch
-                    if (gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Up)
+                    if(gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Down)
                     {
-                        gimbal.target_val.big_pitch_angle = BIG_PITCH_MOTOR_TAG_ANGLE;
+                        gimbal.target_val.small_yaw_angle = 0.0f;
+                        gimbal.target_val.small_pitch_angle = gimbal_limit_target_step(gimbal.target_val.small_pitch_angle, 0.0f, GIMBAL_SMALL_PITCH_RETURN_STEP_RAD);
                     }
-                    else if (gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Down)
+
+                    // 大pitch
+                    if ((gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Down) && (basic_math_abs(gimbal.now_val.small_yaw_angle) < SMALL_YAW_DOWN_MAX_ANGLE) && (basic_math_abs(gimbal.now_val.small_pitch_angle) < 0.045f))
                     {
                         gimbal.target_val.big_pitch_angle = BIG_PITCH_START_ANGLE;
                     }
-                    else
+                    else if (gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Up)
                     {
-                        gimbal.target_val.big_pitch_angle = gimbal.now_val.big_pitch_angle;
+                        gimbal.target_val.big_pitch_angle = BIG_PITCH_MOTOR_TAG_ANGLE;
                     }
                 }
             }
@@ -1004,12 +1073,12 @@ void gimbal_motor_calculate(void)
         gimbal.rc_big_yaw_pid.angle.set_target(gimbal.target_val.big_yaw_angle);
         gimbal.rc_big_yaw_pid.angle.set_now(gimbal.now_val.big_yaw_angle);
         gimbal.rc_big_yaw_pid.angle.pid_calculate_callback();
-        gimbal.target_val.big_yaw_omega = gimbal.rc_big_yaw_pid.angle.get_out();
+        gimbal.target_val.big_yaw_omega = -gimbal.rc_big_yaw_pid.angle.get_out();
 
         gimbal.rc_big_yaw_pid.speed.set_target(gimbal.target_val.big_yaw_omega);
         gimbal.rc_big_yaw_pid.speed.set_now(gimbal.now_val.big_yaw_omega);
         gimbal.rc_big_yaw_pid.speed.pid_calculate_callback();
-        gimbal.big_yaw_motor.set_control_torque(gimbal.rc_big_yaw_pid.speed.get_out());
+        gimbal.big_yaw_motor.set_control_torque(-gimbal.rc_big_yaw_pid.speed.get_out());
 
         // 大pitch
         gimbal.rc_big_pitch_pid.angle.set_target(basic_math_constrain(gimbal.big_pit_ang_fil.get_out(), BIG_PITCH_MOTOR_TAG_ANGLE, BIG_PITCH_START_ANGLE));
@@ -1076,7 +1145,7 @@ void gimbal_motor_calculate(void)
             gimbal.pc_big_yaw_pid.angle.set_target(gimbal.target_val.big_yaw_angle);
             gimbal.pc_big_yaw_pid.angle.set_now(gimbal.now_val.big_yaw_angle);
             gimbal.pc_big_yaw_pid.angle.pid_calculate_callback();
-            gimbal.target_val.big_yaw_omega = gimbal.pc_big_yaw_pid.angle.get_out();
+            gimbal.target_val.big_yaw_omega = -gimbal.pc_big_yaw_pid.angle.get_out();
         }
 
         // 大yaw速度指令斜坡
@@ -1090,12 +1159,12 @@ void gimbal_motor_calculate(void)
         gimbal.pc_big_yaw_pid.speed.set_target(gimbal.target_val.big_yaw_omega);
         gimbal.pc_big_yaw_pid.speed.set_now(gimbal.now_val.big_yaw_omega);
         gimbal.pc_big_yaw_pid.speed.pid_calculate_callback();
-        gimbal.big_yaw_motor.set_control_torque(gimbal.pc_big_yaw_pid.speed.get_out());
+        gimbal.big_yaw_motor.set_control_torque(-gimbal.pc_big_yaw_pid.speed.get_out());
     }
 
     gimbal.small_yaw_motor.calculate_callback();
     gimbal.small_pitch_motor.calculate_callback();
-    // gimbal.big_yaw_motor.calculate_callback();
+    gimbal.big_yaw_motor.calculate_callback();
     gimbal.big_pitch_motor.calculate_callback();
 
     gimbal.last_method = gimbal.now_method;
@@ -1259,15 +1328,15 @@ void gimbal_motor_control_test(void)
         gimbal.small_pitch_motor.set_control_torque(basic_math_constrain(gimbal.pc_small_pitch_pid.speed.get_out() + gimbal.pitch_ff_out.total_nm, -SMALL_PITCH_TORQUE_LIMIT, SMALL_PITCH_TORQUE_LIMIT));
 
         // 大yaw
-        // gimbal.pc_big_yaw_pid.angle.set_target(gimbal.target_val.big_yaw_angle);
-        // gimbal.pc_big_yaw_pid.angle.set_now(gimbal.now_val.big_yaw_angle);
-        // gimbal.pc_big_yaw_pid.angle.pid_calculate_callback();
-        // gimbal.target_val.big_yaw_omega = gimbal.pc_big_yaw_pid.angle.get_out();
+        gimbal.pc_big_yaw_pid.angle.set_target(gimbal.target_val.big_yaw_angle);
+        gimbal.pc_big_yaw_pid.angle.set_now(gimbal.now_val.big_yaw_angle);
+        gimbal.pc_big_yaw_pid.angle.pid_calculate_callback();
+        gimbal.target_val.big_yaw_omega = -gimbal.pc_big_yaw_pid.angle.get_out();
 
         gimbal.pc_big_yaw_pid.speed.set_target(gimbal.target_val.big_yaw_omega);
         gimbal.pc_big_yaw_pid.speed.set_now(gimbal.now_val.big_yaw_omega);
         gimbal.pc_big_yaw_pid.speed.pid_calculate_callback();
-        gimbal.big_yaw_motor.set_control_torque(gimbal.pc_big_yaw_pid.speed.get_out());
+        gimbal.big_yaw_motor.set_control_torque(-gimbal.pc_big_yaw_pid.speed.get_out());
 
         // 大pitch
         gimbal.pc_big_pitch_pid.angle.set_target(basic_math_constrain(gimbal.big_pit_ang_fil.get_out(), BIG_PITCH_MOTOR_TAG_ANGLE, BIG_PITCH_START_ANGLE));
@@ -1290,10 +1359,10 @@ void gimbal_motor_control_test(void)
     //     gimbal.big_pitch_motor.set_control_torque(test_torque);
     // }
 
-    gimbal.small_yaw_motor.calculate_callback();
-    gimbal.small_pitch_motor.calculate_callback();
-    // gimbal.big_yaw_motor.calculate_callback();
-    gimbal.big_pitch_motor.calculate_callback();
+    // gimbal.small_yaw_motor.calculate_callback();
+    // gimbal.small_pitch_motor.calculate_callback();
+    gimbal.big_yaw_motor.calculate_callback();
+    // gimbal.big_pitch_motor.calculate_callback();
 
     gimbal.last_method = gimbal.now_method;
     gimbal.last_mode = gimbal.now_mode;

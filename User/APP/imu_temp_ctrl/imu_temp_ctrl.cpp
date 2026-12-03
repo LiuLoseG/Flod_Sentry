@@ -83,9 +83,9 @@
 #define IMU_TEMP_OVERHEAT_C             60.0f           // 过温保护, ℃
 #define IMU_TEMP_STABLE_BAND_C          0.8f            // 温度稳定带宽, ℃
 #define IMU_TEMP_STABLE_SPAN_S          3.0f            // 温度稳定持续时间, s
-#define IMU_TEMP_WAIT_TIMEOUT_S         15.0f           // 自标定等待温度超时, s
+#define IMU_TEMP_WAIT_TIMEOUT_S         120.0f          // 自标定等待温度超时, s
 #define IMU_TEMP_PID_KP                 75.0f
-#define IMU_TEMP_PID_KI                 0.008f
+#define IMU_TEMP_PID_KI                 0.0125f
 #define IMU_TEMP_PID_KD                 0.0f
 #define IMU_TEMP_PID_OUT_MAX            1500.0f         // 加热输出上限
 #define IMU_TEMP_PID_INTEGRAL_LIMIT     400000.0f       // 误差积分累加上限
@@ -132,7 +132,7 @@ static float last_heater_duty = 0.0f;
 
 // 手动试验校准参数: 偏置/刻度作用于原始数据，杆臂坐标为 BMI088 芯片自身坐标系
 static imu_calibration_t imu_calibration = {
-    {0.0016286131f, -0.00465911673f, 0.00251661893f},
+    {0.00311819697f, -0.0020824729f, 0.00345102255f},
     {1.0f, 1.0f, 0.9936f},
     {0.0f, 0.0f, 0.0f},
     {1.0f, 1.0f, 1.0f},

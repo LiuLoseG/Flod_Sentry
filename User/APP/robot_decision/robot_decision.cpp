@@ -323,7 +323,7 @@ void robot_data_transmission_update(void)
     }
 
     // 相对云台中值角的偏置, 回卷到 [-PI, PI]
-    robot_decision.set_gimbal_for_chassis_offset(basic_math_loop_constrain(temp_yaw - CHASSIS_YAW_MID_ANGLE, -PI, PI));
+    robot_decision.set_gimbal_for_chassis_offset(basic_math_loop_constrain(temp_yaw - BIG_YAW_MOTOR_MID_ANGLE, -PI, PI));
 
     robot_decision.can_board_communication.set_control_mode(temp_mode);
     robot_decision.can_board_communication.set_vx_control(temp_vx);
