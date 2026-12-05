@@ -84,12 +84,14 @@ typedef struct
 
     float small_yaw_angle;           // 小yaw角度
     float small_pitch_angle;         // 小pitch角度
-    float big_yaw_angle;             // 大yaw角度
+    float big_yaw_angle;             // 大yaw展开态角度(小yaw电机相对角)
+    float big_yaw_fold_angle;        // 大yaw折叠态角度(-IMU yaw)
     float big_pitch_angle;           // 大pitch角度
 
     float small_yaw_omega;           // 小yaw角速度
     float small_pitch_omega;         // 小pitch角速度
-    float big_yaw_omega;             // 大yaw角速度
+    float big_yaw_omega;             // 大yaw展开态角速度
+    float big_yaw_fold_omega;        // 大yaw折叠态角速度
     float big_pitch_omega;           // 大pitch角速度
 
     gimbal_big_pitch_status_e big_pitch_status;           // 大pitch电机状态
@@ -213,15 +215,19 @@ typedef struct
     bool big_pitch_ready; 
     // 上一周期大pitch到位标志, 用于检测翻转时重建大yaw目标
     bool last_big_pitch_ready;
-    // 折叠状态下大yaw目标是否已与IMU反馈对齐(上电/切模式后第一拍必须重新锚定)
-    bool big_yaw_fold_target_valid;
+    // 大pitch到位判定去抖计数(连续满足阈值的时间)
+    uint16_t big_pitch_ready_dwell_cnt;
+    // 大pitch处于展开/折叠运动过程中(带滞回); 运动期间大yaw不做航向保持
+    bool big_pitch_moving;
+    // 大pitch运动结束判定去抖计数
+    uint16_t big_pitch_moving_dwell_cnt;
 
     // 小yaw,小pitch角度扫描方向标志
     bool small_pit_towards_flag;
     bool small_yaw_towards_flag;
 
     float big_yaw_rho; // 大yaw跟随小yaw的趋近率
-    slope_class big_yaw_omega_slope; // 大yaw角速度斜坡规划器
+    slope_class big_yaw_omega_slope; // 大yaw展开态角速度斜坡规划器
 
 /*------------------------------------控制器低通滤波器---------------------------------------------*/
     // 云台自瞄低通滤波器对象
@@ -267,6 +273,7 @@ typedef struct
     gimbal_pid_t rc_small_pitch_pid;
 
     gimbal_pid_t rc_big_yaw_pid;
+    gimbal_pid_t rc_big_yaw_fold_pid;   // 折叠态大yaw PID(与展开态独立整定)
     gimbal_pid_t rc_big_pitch_pid;
 
 /*-----------------------------------自瞄控制PID----------------------------------------------*/
@@ -274,6 +281,7 @@ typedef struct
     gimbal_pid_t pc_small_pitch_pid;
 
     gimbal_pid_t pc_big_yaw_pid;
+    gimbal_pid_t pc_big_yaw_fold_pid;   // 折叠态大yaw PID(与展开态独立整定)
     gimbal_pid_t pc_big_pitch_pid;
 
 /*------------------------------------电机对象创建---------------------------------------------*/

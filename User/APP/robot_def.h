@@ -47,7 +47,8 @@
 #define SMALL_PITCH_DOWN_MAX_ANGLE -1.79073071f // 小pitch轴向下时的最大角度 (单位: rad)
 
 #define SMALL_PITCH_MOTOR_MID_ANGLE -0.975132346f       // 小pitch轴电机中间位置角度 (单位: rad)
-#define SMALL_PITCH_MIN_OFFSET -0.988458874f            // 小PITCH轴限辐，-1.96359122-(-0.975132346) = -0.988458874 留0.04f的余量
+#define SMALL_PITCH_MIN_OFFSET -0.322427654f            // 小PITCH轴限辐，-1.29756-(-0.975132346) = -0.988458874 留0.04f的余量
+// #define SMALL_PITCH_MIN_OFFSET -0.458458874f
 #define SMALL_PITCH_MAX_OFFSET 0.659132331f             // 小PITCH轴限辐，-0.316000015-(-0.975132346) = 0.659132331 留0.08f的余量            
 #define SMALL_PITCH_ANGLE_INCREMENT_RATION 0.0020f      // pitch电机单次角度增量系数 (单位: rad/单位输入)      
 
@@ -61,7 +62,15 @@
 
 /*----------------------------Big_Pitch-----------------------------*/  
 
-#define BIG_PITCH_MOTOR_FIL_DIF_ANGLE 0.05f    // 大pitch电机角度到位判断阈值 (单位: rad)
+#define BIG_PITCH_MOTOR_FIL_DIF_ANGLE 0.08f    // 大pitch电机角度到位判断阈值 (单位: rad)
+#define BIG_PITCH_READY_EXIT_ANGLE 0.1f        // 大pitch到位退出阈值(滞回), 防止阈值附近抖动 (单位: rad)
+#define BIG_PITCH_READY_DWELL_CYCLES 30u        // 大pitch到位需连续保持的控制周期数(约30ms)
+
+// 大pitch处于展开/折叠运动过程的判定(带滞回); 运动期间大yaw不参与航向保持, 避免与展开/折叠动作对拽
+#define BIG_PITCH_MOVING_ANGLE 0.1f            // 目标与反馈偏差超过该值判定为运动 (单位: rad)
+#define BIG_PITCH_MOVING_OMEGA 0.8f            // 大pitch角速度超过该值判定为运动 (单位: rad/s)
+#define BIG_PITCH_MOVING_EXIT_OMEGA 0.5f       // 退出运动状态的角速度阈值 (单位: rad/s)
+#define BIG_PITCH_MOVING_DWELL_CYCLES 20u       // 角速度低于退出阈值需连续保持的周期数(约20ms)
 #define BIG_PITCH_START_ANGLE -0.12128035f      // 大pitch电机起始角度 (单位: rad)
 #define BIG_PITCH_MOTOR_TAG_ANGLE -2.19640636f  // 大pitch轴电机目标位置角度 (单位: rad)
 

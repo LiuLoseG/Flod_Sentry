@@ -32,8 +32,8 @@ void OnProjectLoad (void) {
   //
   // User settings
   //
-  File.Open ("$(ProjectDir)/build/Debug/infantry.elf");
   Edit.SysVar (VAR_HSS_SPEED, FREQ_500_HZ);
+  File.Open ("$(ProjectDir)/build/Debug/infantry.elf");
   Project.SetOSPlugin ("FreeRTOSPlugin_Cortex-M");
 }
 
