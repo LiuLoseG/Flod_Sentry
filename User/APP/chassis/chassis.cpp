@@ -108,8 +108,11 @@ void chassis_init(void)
     chassis.wheel_motor[3].init(&hfdcan2, Motor_DJI_ID_0x204, DJI_Motor_Control_Method_Torque, 268.0f/17.0f); // 右前轮电机
 
     // 3. 初始化速度斜坡函数
-    chassis.slope_speed[0].init(0.0045f, 0.0045f ,Slope_First_TARGET); // X轴速度斜坡
-    chassis.slope_speed[1].init(0.0045f, 0.0045f ,Slope_First_TARGET); // Y轴速度斜坡
+    // chassis.slope_speed[0].init(0.0045f, 0.0045f ,Slope_First_TARGET); // X轴速度斜坡
+    // chassis.slope_speed[1].init(0.0045f, 0.0045f ,Slope_First_TARGET); // Y轴速度斜坡
+    // chassis.slope_speed[2].init(0.0120f, 0.0120f, Slope_First_TARGET); // 角速度斜坡
+    chassis.slope_speed[0].init(0.025f, 0.025f ,Slope_First_TARGET); // X轴速度斜坡
+    chassis.slope_speed[1].init(0.025f, 0.025f ,Slope_First_TARGET); // Y轴速度斜坡
     chassis.slope_speed[2].init(0.0120f, 0.0120f, Slope_First_TARGET); // 角速度斜坡
 
     // 4. 初始化滤波器（一阶IIR低通，截止频率30Hz，采样周期1ms）
@@ -140,16 +143,16 @@ void chassis_init(void)
     }
 #if CHASSIS_CONTROL_METHOD
     // 底盘加速度环PID控制初始化
-    chassis.pid_chassis_accel[0].init(2.8f, 0.0f, 0.0f, 0.0f, 0.5f, 4.5f, 0.002f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 底盘加速度环PID初始化
-    chassis.pid_chassis_accel[1].init(2.8f, 0.0f, 0.0f, 0.0f, 0.5f, 4.5f, 0.002f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 底盘加速度环PID初始化
-    chassis.pid_chassis_accel[2].init(6.2f, 0.0f, 0.0f, 0.0f, 0.5f, 10.5f, 0.002f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 底盘加速度环PID初始化
+    chassis.pid_chassis_accel[0].init(52.0f, 0.0f, 0.0f, 0.0f, 0.5f, 8.5f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 底盘加速度环PID初始化
+    chassis.pid_chassis_accel[1].init(52.0f, 0.0f, 0.0f, 0.0f, 0.5f, 8.5f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 底盘加速度环PID初始化
+    chassis.pid_chassis_accel[2].init(12.2f, 0.0f, 0.0f, 0.0f, 0.5f, 10.5f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 底盘加速度环PID初始化
 #endif
 
     // 轮向电机角速度PID控制
     for (uint8_t i = 0; i < 4; i++)
     {
-        chassis.pid_wheel_omega[i].init(0.92f, 0.12f, 0.0f, 0.0f, 0.5f, 3.2f, 0.002f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
-        // chassis.pid_wheel_omega[i].init(0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 3.2f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
+        // chassis.pid_wheel_omega[i].init(0.92f, 0.12f, 0.0f, 0.0f, 0.5f, 3.2f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
+        chassis.pid_wheel_omega[i].init(0.18f, 0.0f, 0.0f, 0.0f, 0.5f, 3.2f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
     }
 
     // 6. 初始化底盘功率控制
@@ -168,7 +171,9 @@ void chassis_init(void)
     }
 
     // 8. 初始化舵轮底盘的优化和控制参数
-    chassis.steer_wheel.init(Wheel_Speed_Control_Method, -1.0f);
+    chassis.steer_wheel.init(Wheel_Mixed_Control_Method, -1.0f);
+
+    chassis_eskf_init(&chassis.eskf);
 
     // 9. 设置底盘初始化模式
     chassis.now_method = Chassis_Lock_Method; 
@@ -367,16 +372,16 @@ void chassis_eskf_update_measure(void)
     chassis.eskf_input.wheel_vw = chassis.now_robot_speed.vw; // 底盘w角速度
     chassis.eskf_input.wheel_valid = (chassis.error_flag == false); // 底盘速度有效标志位
 
-    chassis.eskf_input.imu_gx = chassis.imu_data->gyro[0]; // IMU角速度x轴
-    chassis.eskf_input.imu_gy = chassis.imu_data->gyro[1]; // IMU角速度y轴
+    chassis.eskf_input.imu_gx = -chassis.imu_data->gyro[1]; // IMU角速度x轴
+    chassis.eskf_input.imu_gy = -chassis.imu_data->gyro[0]; // IMU角速度y轴
     chassis.eskf_input.imu_gz = chassis.imu_data->gyro[2]; // IMU角速度z轴
 
-    chassis.eskf_input.imu_ax = -chassis.imu_data->accel[0]; // IMU加速度x轴
-    chassis.eskf_input.imu_ay = -chassis.imu_data->accel[1]; // IMU加速度y轴
-    chassis.eskf_input.imu_az = -chassis.imu_data->accel[2]; // IMU加速度z轴
+    chassis.eskf_input.imu_ax = -chassis.imu_data->accel[1]; // IMU加速度x轴
+    chassis.eskf_input.imu_ay = -chassis.imu_data->accel[0]; // IMU加速度y轴
+    chassis.eskf_input.imu_az = chassis.imu_data->accel[2]; // IMU加速度z轴
 
-    chassis.eskf_input.roll = chassis.imu_data->roll; // IMU横滚角
-    chassis.eskf_input.pitch = chassis.imu_data->pitch; // IMU俯仰角
+    chassis.eskf_input.roll = -chassis.imu_data->pitch; // IMU横滚角
+    chassis.eskf_input.pitch = -chassis.imu_data->roll; // IMU俯仰角
     chassis.eskf_input.attitude_valid = true; // IMU姿态有效标志位
 
     chassis_eskf_update(&chassis.eskf, &chassis.eskf_input, &chassis.eskf_output);
@@ -500,16 +505,21 @@ void chassis_motor_calculate(void)
     chassis.pid_chassis_accel[0].set_target(chassis.slope_output_speed.vx); // 设置底盘加速度环的目标值为底盘的期望速度
     chassis.pid_chassis_accel[0].set_now(chassis.now_robot_speed.vx); // 设置底盘加速度环的当前值为底盘的实际速度
     chassis.pid_chassis_accel[0].pid_calculate_callback(); // 计算底盘加速度环的输出值
+    chassis.target_accel.ax = chassis.pid_chassis_accel[0].get_out(); // 获取底盘加速度环的输出值作为底盘的期望加速度
 
     chassis.pid_chassis_accel[1].set_target(chassis.slope_output_speed.vy); // 设置底盘加速度环的目标值为底盘的期望速度
     chassis.pid_chassis_accel[1].set_now(chassis.now_robot_speed.vy); // 设置底盘加速度环的当前值为底盘的实际速度
     chassis.pid_chassis_accel[1].pid_calculate_callback(); // 计算底盘加速度环的输出值
+    chassis.target_accel.ay = chassis.pid_chassis_accel[1].get_out(); // 获取底盘加速度环的输出值作为底盘的期望加速度
 
     chassis.pid_chassis_accel[2].set_target(chassis.slope_output_speed.vw); // 设置底盘加速度环的目标值为底盘的期望角速度
     chassis.pid_chassis_accel[2].set_now(chassis.now_robot_speed.vw); // 设置底盘加速度环的当前值为底盘的实际角速度
     chassis.pid_chassis_accel[2].pid_calculate_callback(); // 计算底盘加速度环的输出值
+    chassis.target_accel.aw = chassis.pid_chassis_accel[2].get_out(); // 获取底盘加速度环的输出值作为底盘的期望角加速度
 
+    chassis.steer_wheel.update_robot_accel(chassis.target_accel); // 更新底盘的期望加速度
     chassis.steer_wheel.mixed_calculate_callback();
+
 #else
     chassis.steer_wheel.speed_calculate_callback();
 #endif
@@ -570,6 +580,7 @@ void chassis_motor_calculate(void)
 
     #if CHASSIS_CONTROL_METHOD // 力控底盘(力矩前馈控制)
         chassis.wheel_motor[i].set_target_torque(chassis.tgr_motor_torque[i] + chassis.pid_wheel_omega[i].get_out()); // 设置轮向电机目标转矩值
+        // chassis.wheel_motor[i].set_target_torque(chassis.tgr_motor_torque[i]); // 设置轮向电机目标转矩值
     #else   // 纯速控
         chassis.wheel_motor[i].set_target_torque(chassis.pid_wheel_omega[i].get_out()); // 设置轮向电机目标转矩值
     #endif
@@ -799,10 +810,13 @@ extern "C" void chassis_task(void *argument)
         // 2. 更新底盘测量值
         chassis_update_measure();
 
-        // 3. 底盘整体移动控制
+        // 3. 更新底盘ESKF测量值
+        chassis_eskf_update_measure();
+
+        // 4. 底盘整体移动控制
         chassis_overall_mobile_control();
 
-        // 4. 底盘电机计算
+        // 5. 底盘电机计算
         // chasiss_motor_test();
         chassis_motor_calculate();   // 常规闭环控制
         // chassis_motor_sys_indef();   // 扫频辨识占用本帧(开环力矩输出)
@@ -810,7 +824,7 @@ extern "C" void chassis_task(void *argument)
 
         // chassis_motor_control_test(); // 底盘电机控制测试
 
-        // 5. 延时等待下一次循环
+        // 6. 延时等待下一次循环
         osDelay(1); 
     }
 }

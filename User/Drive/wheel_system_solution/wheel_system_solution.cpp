@@ -14,7 +14,6 @@
 #include "basic_math.h"
 
 // 编码器里程计单帧允许的最大轮转角变化量, rad.
-// 半圈在 100 Hz 下已相当于 314 rad/s 以上, 远超任何实际轮速, 出现即判定为编码器丢帧/复位/多圈计数跳变.
 static constexpr float Odom_Max_Frame_Angle = PI;
 
 /**
@@ -901,7 +900,7 @@ static float steer_select_nearest_target(const float &__angle, const float &__re
     // 已反转(上一拍 dir = -1)时要求误差明显小于 90 度才允许转回, 避免边界抖动
     const float flip_threshold = PI * 0.5f + ((__last_direction < 0.0f) ? -__hysteresis : __hysteresis);
 
-    // 轮子转向超过 90 度时, 使用反向轮速的等效舵向角
+    // 转向超过 90 度时, 使用反向轮速的等效舵向角
     if (fabsf(angle_error) > flip_threshold)
     {
         *__direction = -1.0f;
@@ -1083,8 +1082,8 @@ void steer_wheel_class::inverse_calculate_callback()
         arm_sqrt_f32(vel_x * vel_x + vel_y * vel_y, &vel_modulus);
 
         status.solution_speed[i] = vel_modulus / Wheel_Radius; // 轮向角速度, rad/s
-        // 无速度分量时 atan2f(0,0) 无意义, 保持当前舵向角;
-        // 这里要折成几何角(单圈、不含零位), 否则与其它分支的坐标系不一致
+        
+        // 无速度分量时 atan2f(0,0) 无意义, 保持当前舵向角;这里要折成几何角(单圈、不含零位), 否则与其它分支的坐标系不一致
         status.solution_angle[i] = (vel_modulus > 0.0f)
                                    ? atan2f(vel_y, vel_x)
                                    : steer_encoder_direction * basic_math_modulus_normalization(status.now_angle[i] - Enc_Zero_Angle[i], 2.0f * PI);
@@ -1107,7 +1106,7 @@ void steer_wheel_class::inverse_calculate_callback()
 
         float optimize_direction = 1.0f;
         const float solution_target = steer_encoder_direction * status.solution_angle[i] + Enc_Zero_Angle[i];
-        float target;
+        float target = status.now_angle[i]; 
 
         if (nearest_optimize_enable)
         {
@@ -1474,7 +1473,7 @@ void steer_wheel_class::force_calculate_core()
             status.optimize_speed[i] = 0.0f;
 
             const float force_target = steer_encoder_direction * atan2f(force_y, force_x) + Enc_Zero_Angle[i];
-            float target;
+            float target = status.now_angle[i]; // 缺省锁定当前角, 与死区分支一致, 避免未赋值路径输出错误舵向
 
             if (nearest_optimize_enable)
             {

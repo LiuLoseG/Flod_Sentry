@@ -305,7 +305,7 @@ void chassis_eskf_init(chassis_eskf_t *f)
     }
 
     memset(f, 0, sizeof(*f));
-    f->gravity = 9.80665f;
+    f->gravity = 9.79150f;
     f->sigma_acc = 1.0f;
     f->sigma_bias_acc = 0.35f;
     f->sigma_bias_gyr = 0.035f;

@@ -107,17 +107,15 @@ typedef struct
     float optimize_angle[4];     // 舵向目标角, rad (多圈, 含零位; 同时是下一拍斜坡基准)
     float optimize_speed[4];     // 轮向目标速度, rad/s (已含精确投影、逐轮 cos³ 削减与方向符号; 纯力控为 0)
 
+    // 优化计算中间量
     float optimize_direction[4]; // 轮速方向分支, ±1 (就近转位的翻转状态, 兼作下一拍迟滞记忆; 只由逆解写)
-                                 //   迟滞带内 sign(optimize_speed) 可能与它不同, 速度符号以 optimize_speed 为准
-    float cosine_optimize[4];    // 该轮 solution_speed -> optimize_speed 的实际倍数(幅值), [0,1]
-                                 //   速控 = 精确投影 |cos e| × 逐轮 cos³ 削减; 力控 = |cos e|³ (逐轮)
+    float cosine_optimize[4];    // 速控 = 精确投影 |cos e| × 逐轮 cos³ 削减; 力控 = |cos e|³ (逐轮)，[0,1]
     float error_angle[4];        // 真实未对齐角, rad (相对所选方向分支, 0 表示已对齐; 速控与力控共用)
-    float force_direction[4];    // 轮端出力方向, ±1 (+1 = 沿当前舵向 +û(θ) 推底盘; 只由力控写)
-                                 //   纯力控与混控同判据 = sign(力在**实测**舵向 û(θ_now) 上的投影), 与轮速方向无关
+    float force_direction[4];    // 轮端出力方向, ±1 纯力控与混控同判据 = sign(力在**实测**舵向 û(θ_now) 上的投影), 与轮速方向无关
 
     // 力控轮输出力矩
-    float wheel_torque[4];       // 四轮轮端目标力矩, N·m ([0]=FL [1]=RL [2]=RR [3]=FR)
-    wheel_torque_components_t torque_components;
+    float wheel_torque[4];       // 四轮轮端目标力矩, N·m
+    wheel_torque_components_t torque_components;// 四轮的平动/转动力矩分量
 } steer_wheel_status_t;
 
 /*-----------------------------------omni_wheel-----------------------------------*/
@@ -225,7 +223,7 @@ protected:
     // 轮心到底盘圆心的距离，m
     static constexpr float Wheel_Distance_To_Core = 0.25075f;
     // 底盘等效质量, kg (> 0); 换配重只改这一项
-    static constexpr float Chassis_Mass = 10.0f;
+    static constexpr float Chassis_Mass = 17.35f;
     // 底盘绕 Z 轴等效转动惯量, kg·m^2 (> 0)
     static constexpr float Chassis_Inertia = 0.35f;
 
@@ -463,7 +461,7 @@ public:
               const float &__control_period = 0.001f,
               // 速控参数
               const float &__target_max_step = 0.12f,
-              const float &__max_wheel_speed = 25.0f,
+              const float &__max_wheel_speed = 40.0f,
               const float &__min_limit = 0.03f,
               const float &__steer_angle_deadband = 0.003f,
               const float &__flip_hysteresis = 0.1f,
@@ -520,8 +518,7 @@ public:
     inline void set_flip_hysteresis(const float &__flip_hysteresis);
     // 余弦优化开关 (速控与力控共用: 关闭后速控不再额外削减轮速 (精确投影仍保留), 力控不再按 cos³e 削减出力)
     inline void set_cosine_optimize_enable(const bool &__enable);
-    // 就近转位优化开关 (速控与力控共用: 关闭时两条流水线都只转到解算/力方向本体, 速度分支方向恒 +1,
-    // 偏差超过 90° 期间轮速为 0)
+    // 就近转位优化开关 (速控与力控共用: 关闭时两条流水线都只转到解算/力方向本体, 速度分支方向恒 +1,偏差超过 90° 期间轮速为 0)
     inline void set_nearest_optimize_enable(const bool &__enable);
     // 舵向目标斜坡限幅开关 (速控与力控共用)
     inline void set_target_step_limit_enable(const bool &__enable);
@@ -591,8 +588,7 @@ protected:
     // 轮心坐标符号 (乘上 Lx / Ly 即得轮心 (x_i, y_i)), 供逆解/正解/位移解算的循环使用
     static constexpr float Wheel_Sign_X[4] = { 1.0f, -1.0f, -1.0f,  1.0f};
     static constexpr float Wheel_Sign_Y[4] = { 1.0f,  1.0f, -1.0f, -1.0f};
-    // 轮心到底盘中心的径向距离平方 d² = Lx² + Ly², m²; 四轮相同 (对角轮心落在同一圆周上)
-    // 角速度相关公式只用到 d², 因此全程不必开方: 逆解/力分配用轮心坐标 (x_i, y_i), 正解用 (x_i, y_i)/d²
+    // 轮心到底盘中心的径向距离平方 d² = Lx² + Ly², m²; 四轮相同 (对角轮心落在同一圆周上) 逆解/力分配用轮心坐标 (x_i, y_i), 正解用 (x_i, y_i)/d²
     static constexpr float Wheel_D2 = Wheel_Projection_X * Wheel_Projection_X + Wheel_Projection_Y * Wheel_Projection_Y;
     // 编码器里程计位移累积死区, m: 单帧位移不足该值时只累积不积分, 累积到该值后一次吐出
     static constexpr float Odom_Linear_Deadband = 0.0001f;
@@ -606,14 +602,14 @@ protected:
     // 编码器零位角, rad: 编码器读数为 0 时轮子实际指向相对 +X 的偏差
     static constexpr float Enc_Zero_Angle[4] = {0.451757342f, 0.494708806f, 2.58705878f, 0.489339888f};
     // 底盘等效质量, kg (> 0);
-    static constexpr float Chassis_Mass = 10.0f;
+    static constexpr float Chassis_Mass = 17.35f;
     // 底盘绕 Z 轴等效转动惯量, kg·m^2 (> 0)
-    static constexpr float Chassis_Inertia = 0.35f;
+    static constexpr float Chassis_Inertia = 0.5103025375f;
 
     // 舵向目标单周期最大变化量(斜坡斜率), rad/拍; 仅在 target_step_limit_enable 为 true 时生效
     float target_max_step = 0.12f;
     // 轮向电机最大角速度, rad/s (超限时四轮等比例缩放)
-    float max_wheel_speed = 25.0f;
+    float max_wheel_speed = 40.0f;
     // 静止判定阈值, m/s 与 rad/s (三轴指令均不超过该值视为零指令)
     float min_limit = 0.03f;
     // 非小陀螺模式舵向误差死区, rad (小于该值不再修舵, 防抖)
@@ -651,7 +647,6 @@ protected:
     // 首帧标志, 上电首次调用建立里程计基准
     bool first_fb_flag = true;
     // 舵向斜坡基准有效性: init()/zero_force() 后为 false, 首拍直接从当前反馈接管, 避免从 0 跳变
-    // 速控与力控共用: 两条路径写同一份 optimize_angle, 基准天然连续
     bool optimize_angle_valid[4] = {false, false, false, false};
     // 编码器里程计零帧抑制累积器: 未达死区的机体系位移暂存于此, 达阈值后一次积分
     float odom_residual_dx = 0.0f;
