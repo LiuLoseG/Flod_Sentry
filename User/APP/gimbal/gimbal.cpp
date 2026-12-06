@@ -168,6 +168,15 @@ static float gimbal_limit_target_step(float current, float target, float max_ste
     return current + basic_math_constrain(delta, -max_step, max_step);
 }
 
+/**
+ * @brief 将世界系角度目标折算到当前反馈附近, 使误差落在[-PI, PI]
+ * @note 折叠态航向目标锁存于动作开始, 反馈跨越±PI回卷时直接作差会跳变2*PI
+ */
+static float gimbal_wrap_target_near_now(float target, float now)
+{
+    return now + basic_math_loop_constrain(target - now, -PI, PI);
+}
+
 
 /*------------------------------------云台电机系统辨识函数-------------------------------------------*/
 
@@ -560,7 +569,7 @@ void gimbal_update_measure(void)
         }
     }
 
-    // 大pitch运动状态判定(带滞回): 展开/折叠过程中大yaw若继续做航向保持,
+    // 大pitch运动状态判定(带滞回): 动作期间大yaw保持动作开始前锁存的世界系航向
     {
         const float big_pitch_follow_error = basic_math_abs(gimbal.target_val.big_pitch_angle - gimbal.now_val.big_pitch_angle);
         const float big_pitch_omega_abs = basic_math_abs(gimbal.now_val.big_pitch_omega);
@@ -588,6 +597,7 @@ void gimbal_update_measure(void)
         {
             gimbal.big_pitch_moving = true;
             gimbal.big_pitch_moving_dwell_cnt = 0u;
+            gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
         }
     }
 
@@ -720,6 +730,30 @@ static void gimbal_switch_clear_condition(void)
 }
 
 /**
+ * @brief 大pitch展开/折叠状态切换时的清零条件
+ * @note 不重锚 big_yaw_fold_angle/big_yaw_fold_omega: 折叠态航向目标在动作开始时
+ *       已锁存, 此处重锚会把动作过程中的底盘旋转量带回目标。
+ */
+static void gimbal_big_pitch_switch_clear(void)
+{
+    gimbal.target_val.gimbal_yaw_angle = gimbal.now_val.gimbal_yaw_angle;
+    gimbal.target_val.big_yaw_angle = gimbal.now_val.big_yaw_angle;
+    gimbal.target_val.big_yaw_omega = gimbal.now_val.big_yaw_omega;
+
+    gimbal.rc_big_yaw_pid.angle.pid_clear();
+    gimbal.rc_big_yaw_pid.speed.pid_clear();
+    
+    gimbal.rc_big_yaw_fold_pid.angle.pid_clear();
+    gimbal.rc_big_yaw_fold_pid.speed.pid_clear();
+
+    gimbal.pc_big_yaw_pid.angle.pid_clear();
+    gimbal.pc_big_yaw_pid.speed.pid_clear();
+
+    gimbal.pc_big_yaw_fold_pid.angle.pid_clear();
+    gimbal.pc_big_yaw_fold_pid.speed.pid_clear();
+}
+
+/**
  * @brief 云台控制决策函数
  */
 void gimbal_control_decision(void)
@@ -740,12 +774,16 @@ void gimbal_control_decision(void)
         {
             if (gimbal.big_pitch_ready)
             {
-                gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
-                gimbal.target_val.big_yaw_fold_omega = gimbal.now_val.big_yaw_fold_omega;
+                // 动作已开始(大pitch目标已切换)时不再重锚折叠态航向, 保留动作开始时的锁存值
+                if (gimbal.big_pitch_moving == false)
+                {
+                    gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
+                    gimbal.target_val.big_yaw_fold_omega = gimbal.now_val.big_yaw_fold_omega;
+                }
 
                 if(gimbal.last_big_pitch_ready == false)
                 {
-                    gimbal_switch_clear_condition();
+                    gimbal_big_pitch_switch_clear();
                 }
 
                 float yaw_angle_increment = basic_math_dead_constrain(gimbal.crsf->get_left_y(), -1.0f, 1.0f, 0.065f) * SMALL_YAW_ANGLE_INCREMENT_RATION;
@@ -782,22 +820,17 @@ void gimbal_control_decision(void)
 
             else
             {
-                gimbal.target_val.gimbal_yaw_angle = gimbal.now_val.gimbal_yaw_angle;
+                // gimbal.target_val.gimbal_yaw_angle = gimbal.now_val.gimbal_yaw_angle;
                 gimbal.target_val.big_yaw_angle = gimbal.now_val.big_yaw_angle;
                 gimbal.target_val.big_yaw_omega = gimbal.now_val.big_yaw_omega;
 
                 if(gimbal.last_big_pitch_ready == true)
                 {
-                    gimbal_switch_clear_condition();
+                    gimbal_big_pitch_switch_clear();
                 }
 
-                else if (gimbal.big_pitch_moving)
-                {
-                    // 大pitch展开/折叠过程中: 大yaw目标跟随反馈, 避免与动作反作用力对拽
-                    gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
-                }
-
-                else 
+                // 折叠/展开运动期间不改写 big_yaw_fold_angle: 目标已在动作开始时锁存,。
+                else if (gimbal.big_pitch_moving == false)
                 {
                     float big_yaw_angle_increment = basic_math_dead_constrain(gimbal.crsf->get_left_y(), -1.0f, 1.0f, 0.065f) * BIG_YAW_ANGLE_INCREMENT_RATION;
                     // 遥控器控制大yaw角度: 相对当前角累加增量, 并回卷到[-PI, PI], 避免目标在±PI处跳变
@@ -900,22 +933,17 @@ void gimbal_control_decision(void)
 
                     else
                     {
-                        gimbal.target_val.gimbal_yaw_angle = gimbal.now_val.gimbal_yaw_angle;
+                        // gimbal.target_val.gimbal_yaw_angle = gimbal.now_val.gimbal_yaw_angle;
                         gimbal.target_val.big_yaw_angle = gimbal.now_val.big_yaw_angle;
                         gimbal.target_val.big_yaw_fold_omega = gimbal.now_val.big_yaw_fold_omega;
 
                         if(gimbal.last_big_pitch_ready == true)
                         {
-                            gimbal_switch_clear_condition();
+                            gimbal_big_pitch_switch_clear();
                         }
 
-                        else if (gimbal.big_pitch_moving)
-                        {
-                            // 大pitch展开/折叠过程中: 大yaw目标跟随反馈, 避免与动作反作用力对拽
-                            gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
-                        }
-
-                        else 
+                        // 折叠/展开运动期间不改写 big_yaw_fold_angle, 保持动作开始时锁存的航向目标
+                        else if (gimbal.big_pitch_moving == false)
                         {
                             // 为大yaw提供一个转动控制接口
                             float big_yaw_angle_increment = basic_math_dead_constrain(gimbal.crsf->get_left_y(), -1.0f, 1.0f, 0.065f) * BIG_YAW_ANGLE_INCREMENT_RATION;
@@ -957,13 +985,17 @@ void gimbal_control_decision(void)
                 {
                     if(gimbal.big_pitch_ready)
                     {
-                        gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
-                        gimbal.target_val.big_yaw_fold_omega = gimbal.now_val.big_yaw_fold_omega;
+                        // 动作已开始(大pitch目标已切换)时不再重锚折叠态航向, 保留动作开始时的锁存值
+                        if (gimbal.big_pitch_moving == false)
+                        {
+                            gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
+                            gimbal.target_val.big_yaw_fold_omega = gimbal.now_val.big_yaw_fold_omega;
+                        }
 
                         // 展开态只维护 target_val.big_yaw_angle; 折叠态目标由折叠分支独立维护
                         if(gimbal.last_big_pitch_ready == false)
                         {
-                            gimbal_switch_clear_condition();
+                            gimbal_big_pitch_switch_clear();
                         }
 
                         // 小yaw、小pitch跟随目标
@@ -994,22 +1026,17 @@ void gimbal_control_decision(void)
 
                     else
                     {
-                        gimbal.target_val.gimbal_yaw_angle = gimbal.now_val.gimbal_yaw_angle;
+                        // gimbal.target_val.gimbal_yaw_angle = gimbal.now_val.gimbal_yaw_angle;
                         gimbal.target_val.big_yaw_angle = gimbal.now_val.big_yaw_angle;
                         gimbal.target_val.big_yaw_omega = gimbal.now_val.big_yaw_omega;
 
                         if(gimbal.last_big_pitch_ready == true)
                         {
-                            gimbal_switch_clear_condition();
+                            gimbal_big_pitch_switch_clear();
                         }
 
-                        else if (gimbal.big_pitch_moving)
-                        {
-                            // 大pitch展开/折叠过程中: 大yaw目标跟随反馈, 避免与动作反作用力对拽
-                            gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
-                        }
-
-                        else 
+                        // 折叠/展开运动期间不改写 big_yaw_fold_angle, 保持动作开始时锁存的航向目标
+                        else if (gimbal.big_pitch_moving == false)
                         {
                             float big_yaw_angle_increment = basic_math_loop_constrain(gimbal.input_fil_val.yaw_angle - gimbal.now_val.gimbal_yaw_angle, -PI, PI);
                             // 遥控器控制大yaw角度: 相对当前角累加增量, 并回卷到[-PI, PI], 避免目标在±PI处跳变
@@ -1044,7 +1071,13 @@ void gimbal_control_decision(void)
                 gimbal.target_val.small_yaw_angle = gimbal.now_val.small_yaw_angle;
                 gimbal.target_val.small_pitch_angle = gimbal.now_val.small_pitch_angle;
                 gimbal.target_val.big_yaw_angle = gimbal.now_val.big_yaw_angle;
-                gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
+
+                // 折叠/展开运动中保持动作开始时锁存的世界系航向, 不跟随反馈
+                if (gimbal.big_pitch_moving == false)
+                {
+                    gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
+                }
+
                 gimbal.target_val.big_pitch_angle = gimbal.now_val.big_pitch_angle;
                 gimbal.target_val.big_yaw_omega = 0.0f;
                 gimbal.target_val.big_yaw_fold_omega = 0.0f;
@@ -1102,8 +1135,13 @@ void gimbal_motor_calculate(void)
         // 大yaw目标重锚定到当前反馈; 展开态/折叠态分别使用各自的目标变量
         gimbal.target_val.big_yaw_angle = gimbal.now_val.big_yaw_angle;
         gimbal.target_val.big_yaw_omega = gimbal.now_val.big_yaw_omega;
-        gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
-        gimbal.target_val.big_yaw_fold_omega = gimbal.now_val.big_yaw_fold_omega;
+
+        // 仅在进入展开态时重锚折叠态目标; 进入折叠动作时保留动作开始时锁存的航向目标
+        if (gimbal.big_pitch_ready)
+        {
+            gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
+            gimbal.target_val.big_yaw_fold_omega = gimbal.now_val.big_yaw_fold_omega;
+        }
 
         gimbal.rc_big_yaw_pid.angle.pid_clear();
         gimbal.rc_big_yaw_pid.speed.pid_clear();
@@ -1161,7 +1199,7 @@ void gimbal_motor_calculate(void)
         gimbal.rc_small_pitch_pid.speed.pid_calculate_callback();
         gimbal.small_pitch_motor.set_control_torque(basic_math_constrain(gimbal.rc_small_pitch_pid.speed.get_out() + gimbal.pitch_ff_out.total_nm, -SMALL_PITCH_TORQUE_LIMIT, SMALL_PITCH_TORQUE_LIMIT));
 
-        // 大yaw: 展开态与折叠态使用两套独立PID/独立目标/独立反馈
+        // 大yaw: 展开态用相对角环; 折叠稳态与展开/折叠运动过程都用世界系折叠环。
         if (gimbal.big_pitch_ready)
         {
             gimbal.rc_big_yaw_pid.angle.set_target(gimbal.target_val.big_yaw_angle);
@@ -1174,19 +1212,12 @@ void gimbal_motor_calculate(void)
             gimbal.rc_big_yaw_pid.speed.pid_calculate_callback();
             gimbal.big_yaw_motor.set_control_torque(-gimbal.rc_big_yaw_pid.speed.get_out());
         }
-        
-        else if (gimbal.big_pitch_moving)
-        {
-            gimbal.rc_big_yaw_fold_pid.angle.pid_clear();
-            gimbal.rc_big_yaw_fold_pid.speed.pid_clear();
-            gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
-            gimbal.target_val.big_yaw_fold_omega = 0.0f;
-            gimbal.big_yaw_motor.set_control_torque(0.0f);
-        }
 
         else
         {
-            gimbal.rc_big_yaw_fold_pid.angle.set_target(gimbal.target_val.big_yaw_fold_angle);
+            const float big_yaw_fold_target = gimbal_wrap_target_near_now(gimbal.target_val.big_yaw_fold_angle, gimbal.now_val.big_yaw_fold_angle);
+
+            gimbal.rc_big_yaw_fold_pid.angle.set_target(big_yaw_fold_target);
             gimbal.rc_big_yaw_fold_pid.angle.set_now(gimbal.now_val.big_yaw_fold_angle);
             gimbal.rc_big_yaw_fold_pid.angle.pid_calculate_callback();
             gimbal.target_val.big_yaw_fold_omega = -gimbal.rc_big_yaw_fold_pid.angle.get_out();
@@ -1194,7 +1225,14 @@ void gimbal_motor_calculate(void)
             gimbal.rc_big_yaw_fold_pid.speed.set_target(gimbal.target_val.big_yaw_fold_omega);
             gimbal.rc_big_yaw_fold_pid.speed.set_now(gimbal.now_val.big_yaw_fold_omega);
             gimbal.rc_big_yaw_fold_pid.speed.pid_calculate_callback();
-            gimbal.big_yaw_motor.set_control_torque(-gimbal.rc_big_yaw_fold_pid.speed.get_out());
+
+            float big_yaw_fold_torque = -gimbal.rc_big_yaw_fold_pid.speed.get_out();
+            // 动作过程中限幅，保留抵消底盘旋转的航向保持能力, 又不与展开/折叠反作用力矩硬拽
+            if (gimbal.big_pitch_moving)
+            {
+                big_yaw_fold_torque = basic_math_constrain(big_yaw_fold_torque, -BIG_YAW_FOLD_HOLD_TORQUE_LIMIT, BIG_YAW_FOLD_HOLD_TORQUE_LIMIT);
+            }
+            gimbal.big_yaw_motor.set_control_torque(big_yaw_fold_torque);
         }
 
         // 大pitch
@@ -1256,7 +1294,7 @@ void gimbal_motor_calculate(void)
         gimbal.pc_big_pitch_pid.speed.pid_calculate_callback();
         gimbal.big_pitch_motor.set_control_torque(basic_math_constrain(gimbal.pc_big_pitch_pid.speed.get_out() + gimbal.big_pit_gravity_comp, -BIG_PITCH_TORQUE_LIMIT, BIG_PITCH_TORQUE_LIMIT));
 
-        // 大yaw: 展开态与折叠态使用两套独立PID/独立目标/独立反馈
+        // 大yaw: 展开态用相对角环; 折叠稳态与展开/折叠运动过程都用世界系折叠环。
         if (gimbal.big_pitch_ready)
         {
             if (gimbal.now_mode == Gimbal_Auto_Follow)
@@ -1279,18 +1317,13 @@ void gimbal_motor_calculate(void)
             gimbal.pc_big_yaw_pid.speed.pid_calculate_callback();
             gimbal.big_yaw_motor.set_control_torque(-gimbal.pc_big_yaw_pid.speed.get_out());
         }
-        else if (gimbal.big_pitch_moving)
-        {
-            gimbal.pc_big_yaw_fold_pid.angle.pid_clear();
-            gimbal.pc_big_yaw_fold_pid.speed.pid_clear();
-            gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle;
-            gimbal.target_val.big_yaw_fold_omega = 0.0f;
-            gimbal.big_yaw_motor.set_control_torque(0.0f);
-        }
+
         else
         {
+            const float big_yaw_fold_target = gimbal_wrap_target_near_now(gimbal.target_val.big_yaw_fold_angle, gimbal.now_val.big_yaw_fold_angle);
+
             // 大yaw折叠态角度环: 折叠态下无论Follow/Scan都保持折叠航向目标
-            gimbal.pc_big_yaw_fold_pid.angle.set_target(gimbal.target_val.big_yaw_fold_angle);
+            gimbal.pc_big_yaw_fold_pid.angle.set_target(big_yaw_fold_target);
             gimbal.pc_big_yaw_fold_pid.angle.set_now(gimbal.now_val.big_yaw_fold_angle);
             gimbal.pc_big_yaw_fold_pid.angle.pid_calculate_callback();
             gimbal.target_val.big_yaw_fold_omega = -gimbal.pc_big_yaw_fold_pid.angle.get_out();
@@ -1299,7 +1332,14 @@ void gimbal_motor_calculate(void)
             gimbal.pc_big_yaw_fold_pid.speed.set_target(gimbal.target_val.big_yaw_fold_omega);
             gimbal.pc_big_yaw_fold_pid.speed.set_now(gimbal.now_val.big_yaw_fold_omega);
             gimbal.pc_big_yaw_fold_pid.speed.pid_calculate_callback();
-            gimbal.big_yaw_motor.set_control_torque(-gimbal.pc_big_yaw_fold_pid.speed.get_out());
+
+            float big_yaw_fold_torque = -gimbal.pc_big_yaw_fold_pid.speed.get_out();
+            // 动作过程中限幅，保留抵消底盘旋转的航向保持能力, 又不与展开/折叠反作用力矩硬拽
+            if (gimbal.big_pitch_moving)
+            {
+                big_yaw_fold_torque = basic_math_constrain(big_yaw_fold_torque, -BIG_YAW_FOLD_HOLD_TORQUE_LIMIT, BIG_YAW_FOLD_HOLD_TORQUE_LIMIT);
+            }
+            gimbal.big_yaw_motor.set_control_torque(big_yaw_fold_torque);
         }
     }
 

@@ -57,6 +57,7 @@
 /*----------------------------Big_Yaw-------------------------------*/   
 
 #define BIG_YAW_SCAN_OMEGA 1.0f                         // 大yaw扫描角速度 (单位: rad/s)
+#define BIG_YAW_FOLD_HOLD_TORQUE_LIMIT 1.2f             // 折叠/展开运动过程中大yaw航向保持力矩限幅 (单位: N·m), 保留抵消底盘旋转的能力又不与动作反作用力矩硬拽
 #define BIG_YAW_MOTOR_MID_ANGLE -1.12086f               // 大yaw电机中间位置角度 (单位: rad)
 #define BIG_YAW_ANGLE_INCREMENT_RATION 0.0025f          // 大yaw电机单次角度增量系数 (单位: rad/单位输入)
 
@@ -66,7 +67,7 @@
 #define BIG_PITCH_READY_EXIT_ANGLE 0.1f        // 大pitch到位退出阈值(滞回), 防止阈值附近抖动 (单位: rad)
 #define BIG_PITCH_READY_DWELL_CYCLES 30u        // 大pitch到位需连续保持的控制周期数(约30ms)
 
-// 大pitch处于展开/折叠运动过程的判定(带滞回); 运动期间大yaw不参与航向保持, 避免与展开/折叠动作对拽
+// 大pitch处于展开/折叠运动过程的判定(带滞回); 运动期间大yaw使用动作开始时锁存的世界系航向目标,由折叠态角度环抵消底盘旋转, 同时限制保持力矩, 避免与展开/折叠动作对拽
 #define BIG_PITCH_MOVING_ANGLE 0.1f            // 目标与反馈偏差超过该值判定为运动 (单位: rad)
 #define BIG_PITCH_MOVING_OMEGA 0.8f            // 大pitch角速度超过该值判定为运动 (单位: rad/s)
 #define BIG_PITCH_MOVING_EXIT_OMEGA 0.5f       // 退出运动状态的角速度阈值 (单位: rad/s)
