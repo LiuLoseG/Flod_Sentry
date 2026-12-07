@@ -22,7 +22,7 @@
 // 底盘最大平动速度，单位m/s
 #define CHASSIS_MAX_MOVE_SPEED 1.5f 
 // 底盘最大转动速度，单位rad/s
-#define CHASSIS_MAX_ROTATE_SPEED 5.0f
+#define CHASSIS_MAX_ROTATE_SPEED 3.5f
 
 #define M3508_GEARBOX_RATE 268.0f / 17.0f
 //      电机屁股对应的扭矩--电机对应的电流--电流的输出值

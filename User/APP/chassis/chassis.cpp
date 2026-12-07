@@ -679,8 +679,8 @@ void chasiss_motor_test(void)
     // 电机控制参数发送
     for (uint8_t i = 0; i < 4; i++)
     {
-        chassis.steer_motor[i].set_target_torque(chassis.pid_steer_omega[i].get_out()); // 设置电机目标转矩值
-        chassis.steer_motor[i].external_calculate_callback();
+        chassis.steer_motor[0].set_target_torque(chassis.pid_steer_omega[0].get_out()); // 设置电机目标转矩值
+        chassis.steer_motor[0].external_calculate_callback();
 
         chassis.wheel_motor[i].set_target_torque(chassis.pid_wheel_omega[i].get_out()); // 设置轮向电机目标转矩值
         chassis.wheel_motor[i].external_calculate_callback();
@@ -699,7 +699,7 @@ void chasiss_motor_test(void)
 
     // 发送数据
     bsp_can_1_to_4_transmit(&hfdcan1, 0x1fe, can1_0x1fe_tx_data, Can_Transmit_Frequency_Div1); // 发送电机控制参数
-    bsp_can_1_to_4_transmit(&hfdcan2, 0x200, can2_0x200_tx_data, Can_Transmit_Frequency_Div1); // 发送电机控制参数
+    // bsp_can_1_to_4_transmit(&hfdcan2, 0x200, can2_0x200_tx_data, Can_Transmit_Frequency_Div1); // 发送电机控制参数
 }
 
 /*
@@ -811,14 +811,14 @@ extern "C" void chassis_task(void *argument)
         chassis_update_measure();
 
         // 3. 更新底盘ESKF测量值
-        chassis_eskf_update_measure();
+        // chassis_eskf_update_measure();
 
         // 4. 底盘整体移动控制
-        chassis_overall_mobile_control();
+        // chassis_overall_mobile_control();
 
         // 5. 底盘电机计算
-        // chasiss_motor_test();
-        chassis_motor_calculate();   // 常规闭环控制
+        chasiss_motor_test();
+        // chassis_motor_calculate();   // 常规闭环控制
         // chassis_motor_sys_indef();   // 扫频辨识占用本帧(开环力矩输出)
         // chassis_power_calculate();
 

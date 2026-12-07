@@ -52,6 +52,7 @@ typedef enum
 {
     Chassis_Zero_Force_Mode = 0,    // 底盘无力模式
     Chassis_Follow_Mode,            // 底盘跟随模式
+    Chassis_Free_Mode,              // 底盘自由模式
     Chassis_Rotate_Mode,            // 底盘小陀螺
 } chassis_mode_e;
 

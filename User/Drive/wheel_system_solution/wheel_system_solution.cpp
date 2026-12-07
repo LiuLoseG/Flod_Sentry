@@ -1136,8 +1136,8 @@ void steer_wheel_class::inverse_calculate_callback()
                                    : target;
         optimize_angle_valid[i] = true;
 
-        // 非小陀螺模式，舵向已足够对其，不再削减轮速，避免舵向抖动
-        const bool in_deadband = (fabsf(effective_error) < steer_angle_deadband) && (control_mode != 2);
+        // 无力/跟随模式舵向已足够对齐, 不再削减轮速; 自由/小陀螺(control_mode >= 2)的舵向目标在持续旋转, 不能进死区锁角
+        const bool in_deadband = (fabsf(effective_error) < steer_angle_deadband) && (control_mode < 2);
 
         // 余弦削减使用真实未对齐角；就近转位取幅值，避免与方向标志重复翻转
         if (cosine_optimize_enable && !in_deadband)
