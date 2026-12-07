@@ -1006,6 +1006,7 @@ void steer_wheel_class::init(const wheel_control_method_e &__control_method,
 
         status.solution_angle[i] = 0.0f;
         status.solution_speed[i] = 0.0f;
+        status.solution_angle_rate[i] = 0.0f;
 
         status.cosine_optimize[i] = 1.0f;
 
@@ -1060,6 +1061,7 @@ void steer_wheel_class::inverse_calculate_callback()
         {
             status.optimize_speed[i] = 0.0f;
             status.wheel_torque[i] = 0.0f;
+            status.solution_angle_rate[i] = 0.0f;
         }
         status.torque_components = {};
         return;
@@ -1082,6 +1084,22 @@ void steer_wheel_class::inverse_calculate_callback()
         arm_sqrt_f32(vel_x * vel_x + vel_y * vel_y, &vel_modulus);
 
         status.solution_speed[i] = vel_modulus / Wheel_Radius; // 轮向角速度, rad/s
+
+        // 舵向解算角速度: dθi/dt = (vx·dvy/dt − vy·dvx/dt) / |vi|² = (vi × dvi/dt)z / |vi|²
+        // 底盘旋转使机体系速度指令以 −vw 旋转, 故 dv_i/dt = (vw·vy, −vw·vx) (平动分量, 轮心偏置项在机体系内不随转)
+        // 该值只作舵向速度环的目标速度前馈, 不参与舵向角解算
+        if (vel_modulus > min_limit)
+        {
+            const float yaw_rate = robot_speed.vw;
+            const float t_dot_x = yaw_rate * target_speed.vy;
+            const float t_dot_y = -yaw_rate * target_speed.vx;
+            status.solution_angle_rate[i] = steer_encoder_direction *
+                (vel_x * t_dot_y - vel_y * t_dot_x) / (vel_modulus * vel_modulus);
+        }
+        else
+        {
+            status.solution_angle_rate[i] = 0.0f;
+        }
         
         // 无速度分量时 atan2f(0,0) 无意义, 保持当前舵向角;这里要折成几何角(单圈、不含零位), 否则与其它分支的坐标系不一致
         status.solution_angle[i] = (vel_modulus > 0.0f)
@@ -1095,10 +1113,11 @@ void steer_wheel_class::inverse_calculate_callback()
         // 静止指令或无轮速时锁定当前角度, 防止舵轮无意义摆动
         if (cmd_zero || status.solution_speed[i] <= 0.0f)
         {
-            status.optimize_angle[i]     = status.now_angle[i];
-            status.optimize_direction[i] = 1.0f;
-            status.error_angle[i]        = 0.0f;
-            status.cosine_optimize[i]    = 1.0f;
+            status.optimize_angle[i]      = status.now_angle[i];
+            status.optimize_direction[i]  = 1.0f;
+            status.error_angle[i]         = 0.0f;
+            status.cosine_optimize[i]     = 1.0f;
+            status.solution_angle_rate[i] = 0.0f; // 目标角已锁定, 无角速度前馈
 
             optimize_angle_valid[i] = true; // 本拍输出可作为下一拍的斜坡基准
             continue;
@@ -1399,6 +1418,16 @@ void steer_wheel_class::speed_calculate_callback()
 void steer_wheel_class::force_calculate_core()
 {
     float robot_force_x = 0.0f, robot_force_y = 0.0f, robot_torque_w = 0.0f;
+
+    // 纯力控的舵向目标不来自速度逆解, 解算角速度前馈无意义: 清零避免上一拍逆解值残留
+    // (混控由 inverse_calculate_callback() 每拍重算, 不清)
+    if (control_method != Wheel_Mixed_Control_Method)
+    {
+        for (uint8_t i = 0; i < 4; i++)
+        {
+            status.solution_angle_rate[i] = 0.0f;
+        }
+    }
 
     // 加速度非法直接退出
     if (!wheel_force_wrench_from_accel(target_accel, Chassis_Mass, Chassis_Inertia, robot_force_x, robot_force_y, robot_torque_w))

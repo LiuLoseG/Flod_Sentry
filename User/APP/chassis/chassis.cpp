@@ -548,7 +548,8 @@ void chassis_motor_calculate(void)
         chassis.pid_steer_angle[i].set_now(chassis.now_steer_state.angle[i]); // 设置电机当前角度值
         chassis.pid_steer_angle[i].set_target(chassis.tgr_steer_state.angle[i]); // 设置电机目标角度值
         chassis.pid_steer_angle[i].pid_calculate_callback(); // 计算电机控制参数
-        chassis.tgr_steer_state.speed[i] = chassis.pid_steer_angle[i].get_out(); // 获取电机控制参数
+        // 位置环输出 + 舵向解算角速度前馈: 小陀螺时目标角持续旋转, 前馈弥补舵向相位滞后
+        chassis.tgr_steer_state.speed[i] = chassis.pid_steer_angle[i].get_out() + chassis.steer_wheel.get_solution_angle_rate(i); // 获取电机控制参数
 
         // 速度环
         chassis.pid_steer_omega[i].set_now(chassis.now_steer_state.speed[i]); // 设置电机当前速度值
@@ -699,7 +700,7 @@ void chasiss_motor_test(void)
 
     // 发送数据
     bsp_can_1_to_4_transmit(&hfdcan1, 0x1fe, can1_0x1fe_tx_data, Can_Transmit_Frequency_Div1); // 发送电机控制参数
-    // bsp_can_1_to_4_transmit(&hfdcan2, 0x200, can2_0x200_tx_data, Can_Transmit_Frequency_Div1); // 发送电机控制参数
+    bsp_can_1_to_4_transmit(&hfdcan2, 0x200, can2_0x200_tx_data, Can_Transmit_Frequency_Div1); // 发送电机控制参数
 }
 
 /*
@@ -811,14 +812,14 @@ extern "C" void chassis_task(void *argument)
         chassis_update_measure();
 
         // 3. 更新底盘ESKF测量值
-        // chassis_eskf_update_measure();
+        chassis_eskf_update_measure();
 
         // 4. 底盘整体移动控制
-        // chassis_overall_mobile_control();
+        chassis_overall_mobile_control();
 
         // 5. 底盘电机计算
-        chasiss_motor_test();
-        // chassis_motor_calculate();   // 常规闭环控制
+        // chasiss_motor_test();
+        chassis_motor_calculate();   // 常规闭环控制
         // chassis_motor_sys_indef();   // 扫频辨识占用本帧(开环力矩输出)
         // chassis_power_calculate();
 

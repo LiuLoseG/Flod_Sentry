@@ -11,6 +11,7 @@
 | -------------------- | ------------------------------------------------------------- | ---------- |
 | `solution_angle[]` | 纯几何解算的舵向角，单圈 `[-π,π)`，**不含零位**     | 诊断、日志 |
 | `solution_speed[]` | 未优化的轮向角速度（恒为正）                                  | 诊断、日志 |
+| `solution_angle_rate[]` | 舵向解算角速度, rad/s (编码器域; 目标速度前馈) | 舵向速度环前馈 |
 | `optimize_angle[]` | 最终舵向**多圈**目标角（含零位，与 `now_angle` 同框） | 舵向位置环 |
 | `optimize_speed[]` | 最终轮向目标角速度（含方向符号）                              | 轮向速度环 |
 
@@ -98,6 +99,9 @@ vel_y = vy + vw·dᵢ·cosφᵢ
 |v|   = √(vel_x² + vel_y²)        (arm_sqrt_f32)
 ωᵢ    = |v| / R                   → solution_speed[i]（恒 ≥ 0）
 θᵢ*   = atan2f(vel_y, vel_x)      → solution_angle[i]（单圈 [-π,π)）
+θ̇ᵢ*  = (vel_x·v̇el_y − vel_y·v̇el_x) / |v|²  → solution_angle_rate[i]（速度环目标前馈）
+
+# v̇el_x = vw_meas·target.vy ,  v̇el_y = −vw_meas·target.vx（底盘旋转使机体系速度指令以 −vw 旋转, 轮心偏置项在机体系内不随转）
 ```
 
 `|v| = 0` 时 `atan2f(0,0)` 无意义，实现里保持当前舵向角（不是清零），避免舵向在零速瞬间乱指；写入的是折到单圈、并扣除零位后的**几何角** `wrap(now_angle − 零位)`，与 `atan2f` 分支同框。
@@ -124,7 +128,7 @@ vel_y = vy + vw·dᵢ·cosφᵢ
 cmd_zero = (|vx| <= min_limit) && (|vy| <= min_limit) && (|vw| <= min_limit);
 ```
 
-命中时逐轮锁定当前舵向（`dir = +1`、`error = 0`、`k = 1`），随后把 `solution_speed` 与 `optimize_speed` 一并清零。
+命中时逐轮锁定当前舵向（`dir = +1`、`error = 0`、`k = 1`），随后把 `solution_speed` / `solution_angle_rate` 与 `optimize_speed` 一并清零（锁角后无角速度前馈）。
 
 因此"停车"的行为是**舵向原地保持、不做回正**。若希望停车后舵向回到某姿态，需上层继续发一个小的 `vw`/`vx`，或绕开本模块直接给舵向环目标。
 
@@ -353,7 +357,7 @@ wheel.speed_odometry_callback();     // 必须在 forward_calculate_callback() �
 | 解算   | `forward_calculate_callback()`                                                                          | 正解 → `robot_speed`                                                                                                                                                                                    |
 | 解算   | `encoder_odometry_callback()` / `imu_odometry_callback()`                                             | 编码器里程计                                                                                                                                                                                               |
 | 解算   | `speed_odometry_callback()`                                                                             | 速度里程计                                                                                                                                                                                                 |
-| 输出   | `get_solution_angle(i)` / `get_solution_speed(i)`                                                     | 纯几何解，诊断用                                                                                                                                                                                           |
+| 输出   | `get_solution_angle(i)` / `get_solution_speed(i)` / `get_solution_angle_rate(i)`                                                     | 纯几何解，诊断用                                                                                                                                                                                           |
 | 输出   | `get_optimize_angle(i)` / `get_optimize_speed(i)`                                                     | **下发电机用**                                                                                                                                                                                       |
 | 输出   | `get_optimize_direction(i)`                                                                             | ±1，已包含在 `optimize_speed` 里                                                                                                                                                                        |
 | 输出   | `get_error_angle(i)` / `get_cosine_optimize(i)`                                                       | 真实未对齐角 / 削减系数，诊断用                                                                                                                                                                            |
@@ -478,6 +482,7 @@ void chassis_task(void)                       // 1 kHz
 | --------------------- | ------------------------------------------------------------- | ---------- |
 | `solution_angle[]`  | 纯几何解算的舵向角，单圈 `[-π,π)`，**不含零位**     | 诊断、日志 |
 | `solution_speed[]`  | 未优化的轮向角速度（恒为正）                                  | 诊断、日志 |
+| `solution_angle_rate[]` | 舵向解算角速度, rad/s (编码器域; 目标速度前馈) | 舵向速度环前馈 |
 | `optimize_angle[]`  | 最终舵向**多圈**目标角（含零位，与 `now_angle` 同框） | 舵向位置环 |
 | `optimize_speed[]`  | 最终轮向目标角速度（含方向符号）                              | 轮向速度环 |
 | `force_direction[]` | 轮端出力方向 ±1（力域，只在力控/混控时有效）                 | 诊断、日志 |
@@ -589,6 +594,9 @@ vel_y = vy + vw·xᵢ        // 实现: target_speed.vy + target_speed.vw * Whee
 |v|   = √(vel_x² + vel_y²)        (arm_sqrt_f32)
 ωᵢ    = |v| / R                   → solution_speed[i]（恒 ≥ 0）
 θᵢ*   = atan2f(vel_y, vel_x)      → solution_angle[i]（单圈 [-π,π)）
+θ̇ᵢ*  = (vel_x·v̇el_y − vel_y·v̇el_x) / |v|²  → solution_angle_rate[i]（速度环目标前馈）
+
+# v̇el_x = vw_meas·target.vy ,  v̇el_y = −vw_meas·target.vx（底盘旋转使机体系速度指令以 −vw 旋转, 轮心偏置项在机体系内不随转）
 ```
 
 > **耦合项符号是配套约定，不能单改一侧。** 正解与编码器里程计对应写 `uᵢ·(sinθᵢ·xᵢ − cosθᵢ·yᵢ)/d²`（见 §5、§6）；若逆解用 `(vx − vw·yᵢ, vy + vw·xᵢ)`、正解却把 `−yᵢ` 的符号翻掉，纯自旋时四轮贡献正负抵消，实测 `vw` 与里程计 `dyaw` 会恒为 0。
@@ -793,7 +801,7 @@ mixed_calculate_callback()  →  inverse_calculate_callback(); core();       // 
 cmd_zero = (|vx| <= min_limit) && (|vy| <= min_limit) && (|vw| <= min_limit);
 ```
 
-命中时逐轮锁定当前舵向（`dir = +1`、`error = 0`、`k = 1`），随后把 `solution_speed` 与 `optimize_speed` 一并清零。
+命中时逐轮锁定当前舵向（`dir = +1`、`error = 0`、`k = 1`），随后把 `solution_speed` / `solution_angle_rate` 与 `optimize_speed` 一并清零（锁角后无角速度前馈）。
 
 因此"停车"的行为是**舵向原地保持、不做回正**。若希望停车后舵向回到某姿态，需上层继续发一个小的 `vw`/`vx`，或绕开本模块直接给舵向环目标。
 
@@ -1042,7 +1050,7 @@ wheel.speed_odometry_callback();     // 必须在 forward_calculate_callback() �
 | 解算         | `forward_calculate_callback()`                                                                                                                | 正解 → `robot_speed`                                                                                                                                                                                    |
 | 解算         | `encoder_odometry_callback()` / `imu_odometry_callback()`                                                                                   | 编码器里程计                                                                                                                                                                                               |
 | 解算         | `speed_odometry_callback()`                                                                                                                   | 速度里程计                                                                                                                                                                                                 |
-| 输出         | `get_solution_angle(i)` / `get_solution_speed(i)`                                                                                           | 速控纯几何解，诊断用                                                                                                                                                                                       |
+| 输出         | `get_solution_angle(i)` / `get_solution_speed(i)` / `get_solution_angle_rate(i)`                                                                                           | 速控纯几何解，诊断用                                                                                                                                                                                       |
 | 输出         | `get_optimize_angle(i)` / `get_optimize_speed(i)`                                                                                           | **下发电机用**：本拍生效的舵向/轮速目标（速控与力控写同一组）                                                                                                                                        |
 | 输出         | `get_optimize_direction(i)`                                                                                                                   | ±1，已包含在 `optimize_speed` 里（**速度域**，力控不写）                                                                                                                                          |
 | 输出         | `get_error_angle(i)` / `get_cosine_optimize(i)`                                                                                             | 真实未对齐角（速度域）/ 余弦削减系数幅值 `[0,1]`（混控下为力域），诊断用                                                                                                                                 |
@@ -1179,6 +1187,7 @@ void chassis_task(void)                       // 1 kHz
 | --------------------- | ------------------------------------------------------------- | ---------- |
 | `solution_angle[]`  | 纯几何解算的舵向角，单圈 `[-π,π)`，**不含零位**     | 诊断、日志 |
 | `solution_speed[]`  | 未优化的轮向角速度（恒为正）                                  | 诊断、日志 |
+| `solution_angle_rate[]` | 舵向解算角速度, rad/s (编码器域; 目标速度前馈) | 舵向速度环前馈 |
 | `optimize_angle[]`  | 最终舵向**多圈**目标角（含零位，与 `now_angle` 同框） | 舵向位置环 |
 | `optimize_speed[]`  | 最终轮向目标角速度（含方向符号）                              | 轮向速度环 |
 | `force_direction[]` | 轮端出力方向 ±1（力域，只在力控/混控时有效）                 | 诊断、日志 |
@@ -1290,6 +1299,9 @@ vel_y = vy + vw·xᵢ        // 实现: target_speed.vy + target_speed.vw * Whee
 |v|   = √(vel_x² + vel_y²)        (arm_sqrt_f32)
 ωᵢ    = |v| / R                   → solution_speed[i]（恒 ≥ 0）
 θᵢ*   = atan2f(vel_y, vel_x)      → solution_angle[i]（单圈 [-π,π)）
+θ̇ᵢ*  = (vel_x·v̇el_y − vel_y·v̇el_x) / |v|²  → solution_angle_rate[i]（速度环目标前馈）
+
+# v̇el_x = vw_meas·target.vy ,  v̇el_y = −vw_meas·target.vx（底盘旋转使机体系速度指令以 −vw 旋转, 轮心偏置项在机体系内不随转）
 ```
 
 > **耦合项符号是配套约定，不能单改一侧。** 正解与编码器里程计对应写 `uᵢ·(sinθᵢ·xᵢ − cosθᵢ·yᵢ)/d²`（见 §5、§6）；若逆解用 `(vx − vw·yᵢ, vy + vw·xᵢ)`、正解却把 `−yᵢ` 的符号翻掉，纯自旋时四轮贡献正负抵消，实测 `vw` 与里程计 `dyaw` 会恒为 0。
@@ -1494,7 +1506,7 @@ mixed_calculate_callback()  →  inverse_calculate_callback(); core();       // 
 cmd_zero = (|vx| <= min_limit) && (|vy| <= min_limit) && (|vw| <= min_limit);
 ```
 
-命中时逐轮锁定当前舵向（`dir = +1`、`error = 0`、`k = 1`），随后把 `solution_speed` 与 `optimize_speed` 一并清零。
+命中时逐轮锁定当前舵向（`dir = +1`、`error = 0`、`k = 1`），随后把 `solution_speed` / `solution_angle_rate` 与 `optimize_speed` 一并清零（锁角后无角速度前馈）。
 
 因此"停车"的行为是**舵向原地保持、不做回正**。若希望停车后舵向回到某姿态，需上层继续发一个小的 `vw`/`vx`，或绕开本模块直接给舵向环目标。
 
@@ -1743,7 +1755,7 @@ wheel.speed_odometry_callback();     // 必须在 forward_calculate_callback() �
 | 解算         | `forward_calculate_callback()`                                                                                                                | 正解 → `robot_speed`                                                                                                                                                                                    |
 | 解算         | `encoder_odometry_callback()` / `imu_odometry_callback()`                                                                                   | 编码器里程计                                                                                                                                                                                               |
 | 解算         | `speed_odometry_callback()`                                                                                                                   | 速度里程计                                                                                                                                                                                                 |
-| 输出         | `get_solution_angle(i)` / `get_solution_speed(i)`                                                                                           | 速控纯几何解，诊断用                                                                                                                                                                                       |
+| 输出         | `get_solution_angle(i)` / `get_solution_speed(i)` / `get_solution_angle_rate(i)`                                                                                           | 速控纯几何解，诊断用                                                                                                                                                                                       |
 | 输出         | `get_optimize_angle(i)` / `get_optimize_speed(i)`                                                                                           | **下发电机用**：本拍生效的舵向/轮速目标（速控与力控写同一组）                                                                                                                                        |
 | 输出         | `get_optimize_direction(i)`                                                                                                                   | ±1，已包含在 `optimize_speed` 里（**速度域**，力控不写）                                                                                                                                          |
 | 输出         | `get_error_angle(i)` / `get_cosine_optimize(i)`                                                                                             | 真实未对齐角（速度域）/ 余弦削减系数幅值 `[0,1]`（混控下为力域），诊断用                                                                                                                                 |

@@ -100,8 +100,9 @@ typedef struct
     float now_speed[4];          // 轮向当前角速度反馈, rad/s
 
     // 速控解算数据(不进行优化的控制参数)
-    float solution_angle[4];     // 舵向几何解算角, rad (单圈几何角, 未加零位)
-    float solution_speed[4];     // 轮向未优化目标速度, rad/s
+    float solution_angle[4];      // 舵向几何解算角, rad (单圈几何角, 未加零位)
+    float solution_speed[4];      // 轮向未优化目标速度, rad/s
+    float solution_angle_rate[4]; // 舵向解算角速度, rad/s (编码器域, 供舵向速度环作目标速度前馈)
 
     // 优化后的输出参数
     float optimize_angle[4];     // 舵向目标角, rad (多圈, 含零位; 同时是下一拍斜坡基准)
@@ -476,6 +477,8 @@ public:
     // 获取逆解输出量(运动学)
     inline float get_solution_angle(const uint8_t &__index) const;
     inline float get_solution_speed(const uint8_t &__index) const;
+    // 舵向解算角速度, rad/s (目标速度前馈; 静止/锁角时为 0)
+    inline float get_solution_angle_rate(const uint8_t &__index) const;
 
     inline float get_optimize_angle(const uint8_t &__index) const;
     inline float get_optimize_speed(const uint8_t &__index) const;
@@ -1065,6 +1068,15 @@ inline float steer_wheel_class::get_solution_speed(const uint8_t &__index) const
         return 0.0f;
     }
     return (status.solution_speed[__index]);
+}
+
+inline float steer_wheel_class::get_solution_angle_rate(const uint8_t &__index) const
+{
+    if (__index >= 4)
+    {
+        return 0.0f;
+    }
+    return (status.solution_angle_rate[__index]);
 }
 
 inline float steer_wheel_class::get_optimize_angle(const uint8_t &__index) const
