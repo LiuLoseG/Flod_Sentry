@@ -91,6 +91,7 @@ void chassis_init(void)
     chassis.imu_data = &imu_frame;
     chassis.decision = &robot_decision;
     // chassis.power = &power_data; // 功率计对象指针
+    chassis.source = &chassis_decision_source; // 底盘决策源数据指针
 
     // 2. 初始化电机参数
     chassis.steer_motor[0].init(&hfdcan1, Motor_DJI_ID_0x205, DJI_Motor_Control_Method_Torque); // 左前转向电机
@@ -133,6 +134,8 @@ void chassis_init(void)
     //     chassis.pid_steer_angle[i].init(10.5f, 0.00f, 0.1f, 0.0f, 1.0f, 12.0f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机角度环PID初始化
     //     chassis.pid_steer_omega[i].init(0.038f, 0.56f, 0.0f, 0.0f, 0.85f, 1.2f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
     // }
+
+    chassis.pid_follow.init(5.8f, 0.0f, 0.0f, 0.0f, 1.0f, 4.26f, 0.001f, 0.085f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 底盘跟随模式PID初始化
 
     for (uint8_t i = 0; i < 4; i++)
     {
@@ -293,7 +296,7 @@ void chassis_update_measure(void)
     chassis.yaw_angular_offset = 0.0f;
 
 #elif ROBOT_AMOUNT_BOARD == 2   // 双板
-    chassis.yaw_angular_offset = robot_decision.can_board_communication.get_rotation_matrix_yaw_control(); 
+    chassis.yaw_angular_offset = -chassis.decision->can_board_communication.get_rotation_matrix_yaw_control(); 
 #endif
 
     chassis.error_flag = false;
@@ -388,6 +391,16 @@ void chassis_eskf_update_measure(void)
 }
 
 /**
+ * @brief 更新底盘决策源数据
+ */
+void chassis_robot_decision_source_update(void)
+{
+    chassis.source->chassis_now_vx = chassis.now_robot_speed.vx; // 底盘当前x轴速度
+    chassis.source->chassis_now_vy = chassis.now_robot_speed.vy; // 底盘当前y轴速度
+    chassis.source->chassis_now_vw = chassis.now_robot_speed.vw; // 底盘当前w角速度
+}
+
+/**
  * @brief 底盘整体遥控器控制函数
  * @note  根据远程控制指令，更新底盘的期望速度和期望位置等控制参数，进行底盘的远程控制
  */
@@ -406,6 +419,7 @@ void chassis_whole_remote_control(void)
     // 使用云台板发送的数据进行底盘控制
     if(chassis.now_mode == Chassis_Zero_Force_Mode)     // 底盘无力模式
     {
+        chassis.pid_follow.pid_clear(); // 底盘跟随模式下，清除PID控制器的积分项和微分项
         chassis.target_robot_speed.vx = 0.0f; // 底盘无力模式下，底盘的目标速度为0
         chassis.target_robot_speed.vy = 0.0f; // 底盘无力模式下，底盘的目标速度为0
         chassis.target_robot_speed.vw = 0.0f; // 底盘无力模式下，底盘的目标角速度为0
@@ -414,19 +428,35 @@ void chassis_whole_remote_control(void)
     else if(chassis.now_mode == Chassis_Follow_Mode)    // 底盘跟随模式
     {
         // 底盘跟随模式下，底盘的目标速度为CAN板间通讯获取的速度值
-        chassis.target_robot_speed.vx = basic_math_dead_constrain(robot_decision.can_board_communication.get_vx_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vx值映射为底盘的x轴速度，并进行限幅和死区处理
-        // chassis.target_robot_speed.vy = basic_math_dead_constrain(robot_decision.can_board_communication.get_vy_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
+        chassis.target_robot_speed.vx = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vx_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vx值映射为底盘的x轴速度，并进行限幅和死区处理
+        // chassis.target_robot_speed.vy = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vy_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
         chassis.target_robot_speed.vy = basic_math_dead_constrain(0.0f, -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
-        chassis.target_robot_speed.vw = basic_math_dead_constrain(robot_decision.can_board_communication.get_vz_control(), -CHASSIS_MAX_ROTATE_SPEED, CHASSIS_MAX_ROTATE_SPEED, 0.085f); // 将CAN板间通讯获取的wz值映射为底盘的角速度，并进行限幅和死区处理
+
+        // 跟随目标为云台-底盘对齐(偏航偏移等效为0)。取与当前偏移最近的0等效角作为目标，
+        chassis.pid_follow.set_now(-chassis.yaw_angular_offset);
+        chassis.pid_follow.set_target(0.0f);
+        chassis.pid_follow.pid_calculate_callback();
+        chassis.target_robot_speed.vw = basic_math_constrain(chassis.pid_follow.get_out(), -4.2f, 4.2f); // 将PID输出的角速度进行限幅处理
     }
 
     else if(chassis.now_mode == Chassis_Rotate_Mode)    // 底盘小陀螺模式
     {
+        chassis.pid_follow.pid_clear();
         // 底盘小陀螺模式下，底盘的目标速度为CAN板间通讯获取的速度值
-        chassis.target_robot_speed.vx = basic_math_dead_constrain(robot_decision.can_board_communication.get_vx_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vx值映射为底盘的x轴速度，并进行限幅和死区处理
-        // chassis.target_robot_speed.vy = basic_math_dead_constrain(robot_decision.can_board_communication.get_vy_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
+        chassis.target_robot_speed.vx = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vx_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vx值映射为底盘的x轴速度，并进行限幅和死区处理
+        // chassis.target_robot_speed.vy = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vy_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
         chassis.target_robot_speed.vy = basic_math_dead_constrain(0.0f, -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.05f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
         chassis.target_robot_speed.vw = CHASSIS_MAX_ROTATE_SPEED; // 底盘小陀螺模式下，底盘的目标角速度为3.5rad/s
+    }
+
+    else if(chassis.now_mode == Chassis_Free_Mode)    // 底盘自由模式
+    {
+        chassis.pid_follow.pid_clear();
+        // 底盘自由模式下，底盘的目标速度为CAN板间通讯获取的速度值
+        chassis.target_robot_speed.vx = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vx_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vx值映射为底盘的x轴速度，并进行限幅和死区处理
+        // chassis.target_robot_speed.vy = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vy_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
+        chassis.target_robot_speed.vy = basic_math_dead_constrain(0.0f, -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
+        chassis.target_robot_speed.vw = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vz_control(), -CHASSIS_MAX_ROTATE_SPEED, CHASSIS_MAX_ROTATE_SPEED, 0.085f); // 将CAN板间通讯获取的wz值映射为底盘的角速度，并进行限幅和死区处理
     }
 
 #endif
@@ -470,8 +500,8 @@ void chassis_overall_mobile_control(void)
     }
 
     // 旋转矩阵的单位正余弦x,y分量(使用最新的target_robot_speed和yaw_angular_offset)
-    cos_deflection = arm_cos_f32(-chassis.yaw_angular_offset);
-    sin_deflection = arm_sin_f32(-chassis.yaw_angular_offset);
+    cos_deflection = arm_cos_f32(chassis.yaw_angular_offset);
+    sin_deflection = arm_sin_f32(chassis.yaw_angular_offset);
 
     // 将目标速度进行旋转矩阵变换，从云台坐标系转换到底盘坐标系
     chassis.map_robot_speed.vx = chassis.target_robot_speed.vx * cos_deflection - chassis.target_robot_speed.vy * sin_deflection; // 将目标速度进行旋转矩阵变换
@@ -816,10 +846,13 @@ extern "C" void chassis_task(void *argument)
         // 3. 更新底盘ESKF测量值
         chassis_eskf_update_measure();
 
-        // 4. 底盘整体移动控制
+        // 4. 更新底盘决策源数据
+        chassis_robot_decision_source_update(); 
+
+        // 5. 底盘整体移动控制
         chassis_overall_mobile_control();
 
-        // 5. 底盘电机计算
+        // 6. 底盘电机计算
         // chasiss_motor_test();
         chassis_motor_calculate();   // 常规闭环控制
         // chassis_motor_sys_indef();   // 扫频辨识占用本帧(开环力矩输出)
@@ -827,7 +860,7 @@ extern "C" void chassis_task(void *argument)
 
         // chassis_motor_control_test(); // 底盘电机控制测试
 
-        // 6. 延时等待下一次循环
+        // 7. 延时等待下一次循环
         osDelay(1); 
     }
 }

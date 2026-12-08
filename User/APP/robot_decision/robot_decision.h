@@ -39,6 +39,15 @@ typedef struct
     uint8_t shoot_now_mode;  // 发射机构当前模式
 } shoot_decision_source_t;
 
+/*-------------------------底盘用于决策的源数据(底盘坐标系)--------------------------------*/
+// 底盘决策源数据(底盘坐标系)
+typedef struct
+{
+    float chassis_now_vx;  // 底盘当前x方向移动速度(m/s)
+    float chassis_now_vy;  // 底盘当前y方向移动速度(m/s)
+    float chassis_now_vw;  // 底盘当前旋转角速度(rad/s)
+} chassis_decision_source_t;
+
 /*-----------------------------机器人决策状态机------------------------------------*/
 /**
  * @brief 机器人热量检测状态机
@@ -196,7 +205,8 @@ inline robot_fsm_fire_e robot_fire_fsm_class::get_now_fire_status() const
     return now_fire_status;
 }
 
-extern shoot_decision_source_t shoot_decision_source;  
+// extern shoot_decision_source_t shoot_decision_source;  
+extern chassis_decision_source_t chassis_decision_source;
 extern robot_decision_class robot_decision;
 
 void robot_data_transfer_analyze(uint8_t *buffer, uint16_t length);

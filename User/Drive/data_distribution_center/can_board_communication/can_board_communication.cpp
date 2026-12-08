@@ -60,10 +60,9 @@ void can_board_communication_class::init(const FDCAN_HandleTypeDef *hcan, const 
  */
 void can_board_communication_class::can_comm_tx_transformation(void)
 {
-    tx_data.x = float_to_int16(chassis_x, 3.0f, 20000);  // 将float类型转换为int16_t，范围[-3.0, 3.0]映射到[-20000, 20000]
-    tx_data.y = float_to_int16(chassis_y, 3.0f, 20000);  // 将float类型转换为int16_t，范围[-20000, 20000]映射到[-3.0, 3.0]
-    tx_data.yaw = float_to_int16(chassis_yaw, 10.0f, 30000); // 将float类型转换为int16_t，范围[-30000, 30000]映射到[-10.0, 10.0]
-    tx_data.angular = float_to_int16(chassis_angular, 2.0f * PI, 30000); // 将float类型转换为int16_t，范围[-30000, 30000]映射到[-10.0, 10.0]
+    tx_data.v_x = float_to_int16(chassis_vx, 3.0f, 20000);  // 将float类型转换为int16_t，范围[-3.0, 3.0]映射到[-20000, 20000]
+    tx_data.v_y = float_to_int16(chassis_vy, 3.0f, 20000);  // 将float类型转换为int16_t，范围[-20000, 20000]映射到[-3.0, 3.0]
+    tx_data.v_w = float_to_int16(chassis_vw, 10.0f, 30000); // 将float类型转换为int16_t，范围[-30000, 30000]映射到[-10.0, 10.0]
 }
 
 /**

@@ -22,10 +22,16 @@ static void can_comm_board_rx_client(const volatile FDCAN_RxFrame_TypeDef *frame
 }
 
 /*--------------------------机器人决策相关数据--------------------------------*/
-// 发射机构用于决策的源数据
-shoot_decision_source_t shoot_decision_source;  
+// // 发射机构用于决策的源数据
+// shoot_decision_source_t shoot_decision_source;  
 
-robot_decision_class robot_decision;  // 机器人决策对象
+// 底盘用于决策的源数据(底盘坐标系)
+chassis_decision_source_t chassis_decision_source;  
+
+// 机器人决策对象
+robot_decision_class robot_decision;  
+
+
 
 /**
  * @brief 机器人决策初始化
@@ -59,13 +65,21 @@ void robot_decision_init(void)
  */
 void robot_data_transmission_update(void)
 {
-    // gyro[2] 是 volatile, 不能直接绑定到 const float&, 先读到非 volatile 副本
+    // 优先 IMU 的 yaw 角速度; 数据无效或非有限时退回轮速正解
     float chassis_angular = robot_decision.board_imu->gyro[2];
+    if ((robot_decision.board_imu->data_valid == 0U) || !isfinite(chassis_angular))
+    {
+        chassis_angular = chassis_decision_source.chassis_now_vw;
+    }
+    // 保证发到 CAN 的一定是有限值
+    if (!isfinite(chassis_angular))
+    {
+        chassis_angular = 0.0f;
+    }
 
-    robot_decision.can_board_communication.set_chassis_x(1.0f);
-    robot_decision.can_board_communication.set_chassis_y(1.0f);
-    robot_decision.can_board_communication.set_chassis_yaw(1.0f);
-    robot_decision.can_board_communication.set_chassis_angular(chassis_angular);
+    robot_decision.can_board_communication.set_chassis_vx(chassis_decision_source.chassis_now_vx);
+    robot_decision.can_board_communication.set_chassis_vy(chassis_decision_source.chassis_now_vy);
+    robot_decision.can_board_communication.set_chassis_vw(chassis_angular);
 
     robot_decision.can_board_communication.transmit_data();
 }

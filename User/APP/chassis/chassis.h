@@ -52,8 +52,8 @@ typedef enum
 {
     Chassis_Zero_Force_Mode = 0,    // 底盘无力模式
     Chassis_Follow_Mode,            // 底盘跟随模式
-    Chassis_Free_Mode,              // 底盘自由模式
     Chassis_Rotate_Mode,            // 底盘小陀螺
+    Chassis_Free_Mode,              // 底盘自由模式
 } chassis_mode_e;
 
 /**
@@ -75,6 +75,9 @@ typedef struct
 
     // 底盘功率控制对象
     // chassis_power_rls control_power; 
+
+    // 底盘用于决策的源数据(底盘坐标系)
+    chassis_decision_source_t *source; 
 
 /*------------------------------------底盘整体状态观测量---------------------------------------------*/
 
@@ -117,6 +120,8 @@ typedef struct
     slope_class slope_speed[3]; // [0]-X轴速度斜坡, [1]-Y轴速度斜坡, [2]-角速度斜坡 
 
 /*------------------------------------电机控制量和测量量---------------------------------------------*/   
+
+    pid_class pid_follow;   // 底盘跟随模式PID对象
 #if CHASSIS_CONTROL_METHOD 
     pid_class pid_chassis_accel[3]; // 底盘整体运动速度控制
 #endif
