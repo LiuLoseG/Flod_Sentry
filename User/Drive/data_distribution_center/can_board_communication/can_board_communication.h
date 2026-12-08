@@ -35,10 +35,9 @@ typedef struct __attribute__((packed))
  */
 typedef struct
 {
-    int16_t x;     // 底盘x方向移动路程(单位: m)
-    int16_t y;     // 底盘y方向移动路程(单位: m)
-    int16_t yaw;   // 底盘旋转偏航角(单位: rad)
-    int16_t angular;    // 底盘旋转角速度(单位: rad/s)
+    int16_t v_x;          // 底盘x方向移动路程(单位: m/s)
+    int16_t v_y;          // 底盘y方向移动路程(单位: m/s)
+    int16_t v_w;          // 底盘旋转偏航角(单位: rad)
 } chassis_to_gimbal_data_t;
 
 /**
@@ -61,10 +60,9 @@ public:
     inline uint16_t get_transmit_frequency(void) const;
     inline uint32_t get_time_stamp(void) const;
 
-    inline float get_chassis_x(void) const;
-    inline float get_chassis_y(void) const;
-    inline float get_chassis_yaw(void) const;
-    inline float get_chassis_angular(void) const;
+    inline float get_chassis_vx(void) const;
+    inline float get_chassis_vy(void) const;
+    inline float get_chassis_vw(void) const;
 
 /*--------------------------------------------------设置板间通讯参数----------------------------------------------------*/
     inline void set_can_id(const uint16_t &__can_id);
@@ -119,10 +117,10 @@ protected:
     // 发送数据长度(数据段长度)
     uint8_t tx_data_len = 9;
     // 接收数据长度(数据段)
-    uint8_t rx_data_len = 8; 
+    uint8_t rx_data_len = 6; 
 
     // 发送频率(默认1000Hz)
-    uint16_t transmit_frequency = 1000; 
+    uint16_t transmit_frequency = 500; 
     // 发送时间戳
     uint32_t time_stamp = 0; 
 
@@ -156,10 +154,9 @@ protected:
     // 写变量
 
     // 底盘发送给云台的数据结构体
-    float chassis_x;     // 底盘x方向移动路程(单位: m)
-    float chassis_y;     // 底盘y方向移动路程(单位: m)
-    float chassis_yaw;   // 底盘旋转偏航角(单位: rad)
-    float chassis_angular;  // 底盘旋转角速度(单位: rad/s)
+    float chassis_vx;     // 底盘x方向移动路程(单位: m/s)
+    float chassis_vy;     // 底盘y方向移动路程(单位: m/s)
+    float chassis_vw;   // 底盘旋转角速度(单位: rad/s)
 
     // 读写变量
 
@@ -236,37 +233,27 @@ inline uint32_t can_board_communication_class::get_time_stamp(void) const
  * @brief 获取can板间通讯类的底盘x方向移动路程
  * @retval float: 
  */
-inline float can_board_communication_class::get_chassis_x(void) const
+inline float can_board_communication_class::get_chassis_vx(void) const
 {
-    return chassis_x;
+    return chassis_vx;
 }
 
 /**
  * @brief 获取can板间通讯类的底盘y方向移动路程
  * @retval float: 
  */
-inline float can_board_communication_class::get_chassis_y(void) const
+inline float can_board_communication_class::get_chassis_vy(void) const
 {
-    return chassis_y;
+    return chassis_vy;
 }
 
 /**
  * @brief 获取can板间通讯类的底盘旋转偏航角
  * @retval float: 
  */
-inline float can_board_communication_class::get_chassis_yaw(void) const
+inline float can_board_communication_class::get_chassis_vw(void) const
 {
-    return chassis_yaw;
-}
-
-/**
- * @brief 获取can板间通讯类的底盘旋转角速度
- * @note 该函数用于获取底盘的旋转角速度
- * @retval float: 
- */
-inline float can_board_communication_class::get_chassis_angular(void) const
-{
-    return chassis_angular;
+    return chassis_vw;
 }
 
 /**

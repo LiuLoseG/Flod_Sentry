@@ -535,7 +535,7 @@ void gimbal_update_measure(void)
     // gimbal.now_val.big_yaw_angle = gimbal.big_yaw_motor.get_total_angle();
     gimbal.now_val.big_pitch_angle = gimbal.big_pitch_motor.get_total_angle();    
 
-    gimbal.ffd_val.chassis_angular = gimbal.decision->can_board_communication.get_chassis_angular();
+    gimbal.ffd_val.chassis_angular = gimbal.decision->can_board_communication.get_chassis_vw() - gimbal.big_yaw_motor.get_now_omega();
 
     // 编码器到imu角度限制更新
     gimbal.small_pitch_imu_limit_angle = gimbal.hi12_imu->roll() * BASIC_MATH_DEG_TO_RAD - (gimbal.small_pitch_motor.get_total_angle() - SMALL_PITCH_MOTOR_MID_ANGLE);
@@ -1216,11 +1216,12 @@ void gimbal_motor_calculate(void)
         else
         {
             const float big_yaw_fold_target = gimbal_wrap_target_near_now(gimbal.target_val.big_yaw_fold_angle, gimbal.now_val.big_yaw_fold_angle);
-
+ 
             gimbal.rc_big_yaw_fold_pid.angle.set_target(big_yaw_fold_target);
             gimbal.rc_big_yaw_fold_pid.angle.set_now(gimbal.now_val.big_yaw_fold_angle);
             gimbal.rc_big_yaw_fold_pid.angle.pid_calculate_callback();
-            gimbal.target_val.big_yaw_fold_omega = -gimbal.rc_big_yaw_fold_pid.angle.get_out();
+            // gimbal.target_val.big_yaw_fold_omega = -gimbal.rc_big_yaw_fold_pid.angle.get_out();
+            gimbal.target_val.big_yaw_fold_omega = -gimbal.rc_big_yaw_fold_pid.angle.get_out() - gimbal.ffd_val.chassis_angular;
 
             gimbal.rc_big_yaw_fold_pid.speed.set_target(gimbal.target_val.big_yaw_fold_omega);
             gimbal.rc_big_yaw_fold_pid.speed.set_now(gimbal.now_val.big_yaw_fold_omega);
@@ -1512,6 +1513,7 @@ void gimbal_motor_control_test(void)
         gimbal.pc_big_yaw_pid.angle.set_target(gimbal.target_val.big_yaw_angle);
         gimbal.pc_big_yaw_pid.angle.set_now(gimbal.now_val.big_yaw_angle);
         gimbal.pc_big_yaw_pid.angle.pid_calculate_callback();
+        // gimbal.target_val.big_yaw_omega = -gimbal.pc_big_yaw_pid.angle.get_out();
         gimbal.target_val.big_yaw_omega = -gimbal.pc_big_yaw_pid.angle.get_out();
 
         gimbal.pc_big_yaw_pid.speed.set_target(gimbal.target_val.big_yaw_omega);

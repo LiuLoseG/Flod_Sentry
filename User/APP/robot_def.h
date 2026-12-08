@@ -58,7 +58,7 @@
 
 #define BIG_YAW_SCAN_OMEGA 1.0f                         // 大yaw扫描角速度 (单位: rad/s)
 #define BIG_YAW_FOLD_HOLD_TORQUE_LIMIT 1.2f             // 折叠/展开运动过程中大yaw航向保持力矩限幅 (单位: N·m), 保留抵消底盘旋转的能力又不与动作反作用力矩硬拽
-#define BIG_YAW_MOTOR_MID_ANGLE -1.12086f               // 大yaw电机中间位置角度 (单位: rad)
+#define BIG_YAW_MOTOR_MID_ANGLE -0.542262197f               // 大yaw电机中间位置角度 (单位: rad)
 #define BIG_YAW_ANGLE_INCREMENT_RATION 0.0025f          // 大yaw电机单次角度增量系数 (单位: rad/单位输入)
 
 /*----------------------------Big_Pitch-----------------------------*/  

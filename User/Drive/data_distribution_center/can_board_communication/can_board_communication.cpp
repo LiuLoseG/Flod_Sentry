@@ -225,10 +225,9 @@ void can_board_communication_class::rx_unpack(void)
     if(update_flag)
     {
         // 将解析后的数据段转换为实际控制量
-        chassis_x = int16_to_float(rx_unpack_buf[0] | (rx_unpack_buf[1] << 8), 3.0f, 20000);  // 将int16_t类型转换为浮点数，范围[-20000, 20000]映射到[-3.0, 3.0]
-        chassis_y = int16_to_float(rx_unpack_buf[2] | (rx_unpack_buf[3] << 8), 3.0f, 20000);  // 将int16_t类型转换为浮点数，范围[-20000, 20000]映射到[-3.0, 3.0]
-        chassis_yaw = int16_to_float(rx_unpack_buf[4] | (rx_unpack_buf[5] << 8), 10.0f, 30000); // 将int16_t类型转换为浮点数，范围[-30000, 30000]映射到[-10.0, 10.0]
-        chassis_angular = int16_to_float(rx_unpack_buf[6] | (rx_unpack_buf[7] << 8), 2.0f * PI, 30000); // 将int16_t类型转换为浮点数，范围[-32768, 32767]映射到[-2π, 2π]
+        chassis_vx = int16_to_float(rx_unpack_buf[0] | (rx_unpack_buf[1] << 8), 3.0f, 20000);  // 将int16_t类型转换为浮点数，范围[-20000, 20000]映射到[-3.0, 3.0]
+        chassis_vy = int16_to_float(rx_unpack_buf[2] | (rx_unpack_buf[3] << 8), 3.0f, 20000);  // 将int16_t类型转换为浮点数，范围[-20000, 20000]映射到[-3.0, 3.0]
+        chassis_vw = int16_to_float(rx_unpack_buf[4] | (rx_unpack_buf[5] << 8), 10.0f, 30000); // 将int16_t类型转换为浮点数，范围[-30000, 30000]映射到[-10.0, 10.0]
         update_flag = 0; // 清除数据更新标志位
     }
 }
