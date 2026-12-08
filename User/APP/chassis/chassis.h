@@ -117,7 +117,8 @@ typedef struct
     float yaw_angular_offset; 
 
     // 速度斜坡函数对象
-    slope_class slope_speed[3]; // [0]-X轴速度斜坡, [1]-Y轴速度斜坡, [2]-角速度斜坡 
+    slope_vector2_class slope_translation; // 平移矢量斜坡(方向保持), 限制 vx/vy 的合成变化量
+    slope_class slope_omega;               // 角速度斜坡
 
 /*------------------------------------电机控制量和测量量---------------------------------------------*/   
 

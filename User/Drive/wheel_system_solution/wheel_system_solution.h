@@ -616,7 +616,7 @@ protected:
     static constexpr float Chassis_Inertia = 0.5103025375f;
 
     // 舵向目标单周期最大变化量(斜坡斜率), rad/拍; 仅在 target_step_limit_enable 为 true 时生效
-    float target_max_step = 0.12f;
+    float target_max_step = 0.012f;
     // 轮向电机最大角速度, rad/s (超限时四轮等比例缩放)
     float max_wheel_speed = 40.0f;
     // 静止判定阈值, m/s 与 rad/s (三轴指令均不超过该值视为零指令)

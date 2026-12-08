@@ -109,12 +109,9 @@ void chassis_init(void)
     chassis.wheel_motor[3].init(&hfdcan2, Motor_DJI_ID_0x204, DJI_Motor_Control_Method_Torque, 268.0f/17.0f); // 右前轮电机
 
     // 3. 初始化速度斜坡函数
-    // chassis.slope_speed[0].init(0.0045f, 0.0045f ,Slope_First_TARGET); // X轴速度斜坡
-    // chassis.slope_speed[1].init(0.0045f, 0.0045f ,Slope_First_TARGET); // Y轴速度斜坡
-    // chassis.slope_speed[2].init(0.0120f, 0.0120f, Slope_First_TARGET); // 角速度斜坡
-    chassis.slope_speed[0].init(0.025f, 0.025f ,Slope_First_TARGET); // X轴速度斜坡
-    chassis.slope_speed[1].init(0.025f, 0.025f ,Slope_First_TARGET); // Y轴速度斜坡
-    chassis.slope_speed[2].init(0.0120f, 0.0120f, Slope_First_TARGET); // 角速度斜坡
+    // 平移使用二维矢量斜坡(方向保持)单周期最大变化量 0.015 m/s, 等效 15 m/s^2
+    chassis.slope_translation.init(0.015f, 0.015f);
+    chassis.slope_omega.init(0.0120f, 0.0120f, Slope_First_TARGET); // 角速度斜坡, 单周期最大变化量 0.012 rad/s
 
     // 4. 初始化滤波器（一阶IIR低通，截止频率30Hz，采样周期1ms）
     for (uint8_t i = 0; i < 4; i++)
@@ -135,7 +132,7 @@ void chassis_init(void)
     //     chassis.pid_steer_omega[i].init(0.038f, 0.56f, 0.0f, 0.0f, 0.85f, 1.2f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
     // }
 
-    chassis.pid_follow.init(5.8f, 0.0f, 0.0f, 0.0f, 1.0f, 4.26f, 0.001f, 0.085f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 底盘跟随模式PID初始化
+    chassis.pid_follow.init(8.8f, 0.0f, 0.48f, 0.0f, 1.0f, 4.02f, 0.001f, 0.085f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 底盘跟随模式PID初始化
 
     for (uint8_t i = 0; i < 4; i++)
     {
@@ -174,7 +171,7 @@ void chassis_init(void)
     }
 
     // 8. 初始化舵轮底盘的优化和控制参数
-    chassis.steer_wheel.init(Wheel_Mixed_Control_Method, -1.0f);
+    chassis.steer_wheel.init(Wheel_Mixed_Control_Method, -1.0f, 0.001f, 0.012f);
 
     chassis_eskf_init(&chassis.eskf);
 
@@ -436,7 +433,7 @@ void chassis_whole_remote_control(void)
         chassis.pid_follow.set_now(-chassis.yaw_angular_offset);
         chassis.pid_follow.set_target(0.0f);
         chassis.pid_follow.pid_calculate_callback();
-        chassis.target_robot_speed.vw = basic_math_constrain(chassis.pid_follow.get_out(), -4.2f, 4.2f); // 将PID输出的角速度进行限幅处理
+        chassis.target_robot_speed.vw = basic_math_constrain(chassis.pid_follow.get_out(), -10.2f, 10.2f); // 将PID输出的角速度进行限幅处理
     }
 
     else if(chassis.now_mode == Chassis_Rotate_Mode)    // 底盘小陀螺模式
@@ -508,20 +505,16 @@ void chassis_overall_mobile_control(void)
     chassis.map_robot_speed.vy = chassis.target_robot_speed.vx * sin_deflection + chassis.target_robot_speed.vy * cos_deflection; // 将目标速度进行旋转矩阵变换
     chassis.map_robot_speed.vw = chassis.target_robot_speed.vw;
 
-    chassis.slope_speed[0].set_target(chassis.map_robot_speed.vx);      // 设置斜坡函数的目标值为底盘的期望速度
-    // chassis.slope_speed[0].set_now_real(chassis.now_robot_speed.vx); // 设置斜坡函数的当前真实值为底盘的实际速度
-    chassis.slope_speed[0].slope_calculate_callback();                  // 计算斜坡函数的输出值
-    chassis.slope_output_speed.vx = chassis.slope_speed[0].get_out();   // 获取斜坡函数的输出值作为底盘的期望速度
+    // 平移速度矢量斜坡，旋转已经给出正确方向, 斜坡只限制矢量推进速度, 方向在起步/松杆期间严格保持
+    chassis.slope_translation.set_target(chassis.map_robot_speed.vx, chassis.map_robot_speed.vy);
+    chassis.slope_translation.slope_calculate_callback();
+    chassis.slope_output_speed.vx = chassis.slope_translation.get_out_x();
+    chassis.slope_output_speed.vy = chassis.slope_translation.get_out_y();
 
-    chassis.slope_speed[1].set_target(chassis.map_robot_speed.vy);      // 设置斜坡函数的目标值为底盘的期望速度
-    // chassis.slope_speed[1].set_now_real(chassis.now_robot_speed.vy); // 设置斜坡函数的当前真实值为底盘的实际速度
-    chassis.slope_speed[1].slope_calculate_callback();                  // 计算斜坡函数的输出值
-    chassis.slope_output_speed.vy = chassis.slope_speed[1].get_out();   // 获取斜坡函数的输出值作为底盘的期望速度
-
-    chassis.slope_speed[2].set_target(chassis.map_robot_speed.vw);      // 设置斜坡函数的目标值为底盘的期望角速度
-    // chassis.slope_speed[2].set_now_real(chassis.now_robot_speed.vw); // 设置斜坡函数的当前真实值为底盘的实际角速度
-    chassis.slope_speed[2].slope_calculate_callback();                  // 计算斜坡函数的输出值
-    chassis.slope_output_speed.vw = chassis.slope_speed[2].get_out();   // 获取斜坡函数的输出值作为底盘的期望角速度
+    chassis.slope_omega.set_target(chassis.map_robot_speed.vw);      // 设置斜坡函数的目标值为底盘的期望角速度
+    // chassis.slope_omega.set_now_real(chassis.now_robot_speed.vw); // 设置斜坡函数的当前真实值为底盘的实际角速度
+    chassis.slope_omega.slope_calculate_callback();                  // 计算斜坡函数的输出值
+    chassis.slope_output_speed.vw = chassis.slope_omega.get_out();   // 获取斜坡函数的输出值作为底盘的期望角速度
 }
 
 /**
