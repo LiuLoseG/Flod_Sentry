@@ -1,6 +1,8 @@
 # 舵轮轮系 (Steer Wheel)
 
 > 对应类：`steer_wheel_class`（[wheel_system_solution.h](./wheel_system_solution.h) / [wheel_system_solution.cpp](./wheel_system_solution.cpp)）
+> 前馈优化专题（HTML）：[steer_feedforward_optimization.html](./steer_feedforward_optimization.html)
+> 闭环仿真与参数扫描：[steer_ff_sim/README.md](../../../agent_analyse/harness/steer_ff_sim/README.md)（真实类 + 真实 PID；8 工况 / 5 前馈模式 / tf·限幅·伺服·增益·量化扫描）
 > 通用定义：参考坐标系见 [总览 §3](./wheel_system_solution.md)、轮系定义见 [总览 §4](./wheel_system_solution.md)、执行流程见 [总览 §5](./wheel_system_solution.md)、接口设计原则见 [总览 §7](./wheel_system_solution.md)。
 
 舵轮是三种轮系里唯一**不能解耦**的一种：逆解不仅要算出轮子该转多快，还要算出舵向该指哪个方向，并且方向的选择直接影响轮速的正负与有效性。因此本类在逆解之后串了一条**三级优化流水线**（就近转位 → 斜坡限幅 → 余弦优化），再叠加静止死区与全局限速。
@@ -70,7 +72,9 @@ static constexpr float Wheel_Azimuth_Cos[4] = { SQRT_2_2, -SQRT_2_2, -SQRT_2_2, 
 | 静止判定阈值             | `min_limit`                | 0.1                   | `vx`/`vy`(m/s) 与 `vw`(rad/s) 都 ≤ 该值视为零指令             |
 | 舵向误差死区             | `steer_angle_deadband`     | 0.05 rad (≈2.9°)    | 非小陀螺模式下真实未对齐角小于该值不再修舵                           |
 | 就近转位翻转迟滞         | `flip_hysteresis`          | 0.1 rad (≈5.7°)     | 已反转时需 \|误差\| < 90°−迟滞 才转回，正向时需 > 90°+迟滞 才反转 |
-| 控制周期                 | `T`                        | 0.001 s               | 仅速度里程计使用                                                     |
+| 控制周期                 | `T`                        | 0.001 s               | 速度里程计与解算角速度差分                                                     |
+| 前馈低通时间常数         | `solution_angle_rate_filter_tf` | 0.010 s            | 解算角速度前馈一阶低通，0 = 关闭                                    |
+| 前馈幅值上限             | `max_solution_angle_rate`       | 15 rad/s           | 解算角速度前馈限幅，0 = 关闭限幅                                    |
 | 余弦优化开关             | `cosine_optimize_enable`   | `true`              | 关闭后见 §4.5 的联动（速度域的精确投影仍保留）                      |
 | 就近转位开关             | `nearest_optimize_enable`  | `true`              | 允许目标角加/减 π 并反转轮向                                        |
 | 斜坡限幅开关             | `target_step_limit_enable` | `true`              | 关闭后直接下发解算角                                                 |
@@ -99,9 +103,9 @@ vel_y = vy + vw·dᵢ·cosφᵢ
 |v|   = √(vel_x² + vel_y²)        (arm_sqrt_f32)
 ωᵢ    = |v| / R                   → solution_speed[i]（恒 ≥ 0）
 θᵢ*   = atan2f(vel_y, vel_x)      → solution_angle[i]（单圈 [-π,π)）
-θ̇ᵢ*  = (vel_x·v̇el_y − vel_y·v̇el_x) / |v|²  → solution_angle_rate[i]（速度环目标前馈）
+θ̇ᵢ*  = wrap(θᵢ*(k) − θᵢ*(k−1)) / T     → solution_angle_rate[i]（速度环目标前馈）
 
-# v̇el_x = vw_meas·target.vy ,  v̇el_y = −vw_meas·target.vx（底盘旋转使机体系速度指令以 −vw 旋转, 轮心偏置项在机体系内不随转）
+# 解算角差分: 自动包含指令坐标系旋转、vw 加减速 (ω̇×r) 与平移指令变化; 再乘编码器方向、限幅 (±max_solution_angle_rate) 后一阶低通 (tf), 零速/锁角时清零
 ```
 
 `|v| = 0` 时 `atan2f(0,0)` 无意义，实现里保持当前舵向角（不是清零），避免舵向在零速瞬间乱指；写入的是折到单圈、并扣除零位后的**几何角** `wrap(now_angle − 零位)`，与 `atan2f` 分支同框。
@@ -350,7 +354,10 @@ wheel.speed_odometry_callback();     // 必须在 forward_calculate_callback() �
 | 配置   | `set_flip_hysteresis(h)`                                                                                | 就近转位翻转迟滞，须在 `[0, π/2)`，否则拒绝                                                                                                                                                             |
 | 配置   | `set_distance_to_core(i, d)`                                                                            | 逐轮力臂，`d ≤ 0` 被拒绝                                                                                                                                                                                |
 | 配置   | `set_cosine_optimize_enable()` / `set_nearest_optimize_enable()` / `set_target_step_limit_enable()` | 无条件写入                                                                                                                                                                                                 |
-| 配置   | `set_control_period(T)`                                                                                 | 仅速度里程计                                                                                                                                                                                               |
+| 配置   | `set_control_period(T)`                                                                                 | 速度里程计与解算角速度差分                                                                                                                                                                                               |
+| 配置   | `set_solution_angle_rate_filter_tf(tf)` | 解算角速度前馈一阶低通时间常数，s，0 = 关闭 |
+| 配置   | `set_max_solution_angle_rate(r)` | 解算角速度前馈限幅，rad/s，0 = 关闭 |
+| 配置   | `set_solution_angle_rate_enable(en)` | 解算角速度前馈开关 |
 | 输入   | `update_robot_state({vx,vy,vw}, control_mode)`                                                          | 速度非法时**仍然**更新 `control_mode`                                                                                                                                                              |
 | 输入   | `update_now_state(steer_state_t, wheel_state_t, imu_yaw = 0.0f)`                                        | 唯一反馈入口：取 `steer.angle` / `wheel.speed` 写控制回路（逐通道校验），取两者 `angle` 提交里程计快照（整帧校验）+ IMU 航向；不传 `imu_yaw` 时按 0 处理，此时应走 `encoder_odometry_callback()` |
 | 解算   | `inverse_calculate_callback()`                                                                          | 逆解 + 三级优化 + 限速                                                                                                                                                                                     |
@@ -472,6 +479,8 @@ void chassis_task(void)                       // 1 kHz
 # 舵轮轮系 (Steer Wheel)
 
 > 对应类：`steer_wheel_class`（[wheel_system_solution.h](./wheel_system_solution.h) / [wheel_system_solution.cpp](./wheel_system_solution.cpp)）
+> 前馈优化专题（HTML）：[steer_feedforward_optimization.html](./steer_feedforward_optimization.html)
+> 闭环仿真与参数扫描：[steer_ff_sim/README.md](../../../agent_analyse/harness/steer_ff_sim/README.md)（真实类 + 真实 PID；8 工况 / 5 前馈模式 / tf·限幅·伺服·增益·量化扫描）
 > 通用定义：参考坐标系见 [总览 §3](./wheel_system_solution.md)、轮系定义见 [总览 §4](./wheel_system_solution.md)、执行流程见 [总览 §5](./wheel_system_solution.md)、接口设计原则见 [总览 §7](./wheel_system_solution.md)。
 
 舵轮是三种轮系里唯一**不能解耦**的一种：逆解不仅要算出轮子该转多快，还要算出舵向该指哪个方向，并且方向的选择直接影响轮速的正负与有效性。因此本类在逆解之后串了一条**三级优化流水线**（就近转位 → 斜坡限幅 → 余弦优化），再叠加静止死区与全局限速。
@@ -562,7 +571,9 @@ static constexpr float Wheel_D2 = Lx² + Ly²;         // d², 四轮相同
 | 静止判定阈值             | `min_limit`                | 0.1                    | `vx`/`vy`(m/s) 与 `vw`(rad/s) 都 ≤ 该值视为零指令                                                 |
 | 舵向误差死区             | `steer_angle_deadband`     | 0.05 rad (≈2.9°)     | 非小陀螺模式下真实未对齐角小于该值不再修舵                                                               |
 | 就近转位翻转迟滞         | `flip_hysteresis`          | 0.1 rad (≈5.7°)      | 已反转时需 \|误差\| < 90°−迟滞 才转回，正向时需 > 90°+迟滞 才反转                                     |
-| 控制周期                 | `T`                        | 0.001 s                | 仅速度里程计使用                                                                                         |
+| 控制周期                 | `T`                        | 0.001 s                | 速度里程计与解算角速度差分                                                                                         |
+| 前馈低通时间常数         | `solution_angle_rate_filter_tf` | 0.010 s            | 解算角速度前馈一阶低通，0 = 关闭                                    |
+| 前馈幅值上限             | `max_solution_angle_rate`       | 15 rad/s           | 解算角速度前馈限幅，0 = 关闭限幅                                    |
 | 余弦优化开关             | `cosine_optimize_enable`   | `true`               | **速控与力控共用**；关闭后两条路径都不按 `cos³e` 削减出力，见 §4.4 的联动                      |
 | 就近转位开关             | `nearest_optimize_enable`  | `true`               | **速控与力控共用**；打开时目标角可加/减 π 并反转方向，关闭时只转解算（力）方向本体、`dir` 恒 +1 |
 | 斜坡限幅开关             | `target_step_limit_enable` | `true`               | **速控与力控共用**；关闭后两条路径的舵向目标都直接跟随                                             |
@@ -594,9 +605,9 @@ vel_y = vy + vw·xᵢ        // 实现: target_speed.vy + target_speed.vw * Whee
 |v|   = √(vel_x² + vel_y²)        (arm_sqrt_f32)
 ωᵢ    = |v| / R                   → solution_speed[i]（恒 ≥ 0）
 θᵢ*   = atan2f(vel_y, vel_x)      → solution_angle[i]（单圈 [-π,π)）
-θ̇ᵢ*  = (vel_x·v̇el_y − vel_y·v̇el_x) / |v|²  → solution_angle_rate[i]（速度环目标前馈）
+θ̇ᵢ*  = wrap(θᵢ*(k) − θᵢ*(k−1)) / T     → solution_angle_rate[i]（速度环目标前馈）
 
-# v̇el_x = vw_meas·target.vy ,  v̇el_y = −vw_meas·target.vx（底盘旋转使机体系速度指令以 −vw 旋转, 轮心偏置项在机体系内不随转）
+# 解算角差分: 自动包含指令坐标系旋转、vw 加减速 (ω̇×r) 与平移指令变化; 再乘编码器方向、限幅 (±max_solution_angle_rate) 后一阶低通 (tf), 零速/锁角时清零
 ```
 
 > **耦合项符号是配套约定，不能单改一侧。** 正解与编码器里程计对应写 `uᵢ·(sinθᵢ·xᵢ − cosθᵢ·yᵢ)/d²`（见 §5、§6）；若逆解用 `(vx − vw·yᵢ, vy + vw·xᵢ)`、正解却把 `−yᵢ` 的符号翻掉，纯自旋时四轮贡献正负抵消，实测 `vw` 与里程计 `dyaw` 会恒为 0。
@@ -1042,7 +1053,10 @@ wheel.speed_odometry_callback();     // 必须在 forward_calculate_callback() �
 | 配置         | —                                                                                                                                              | 半轴距/半轮距 `Wheel_Projection_X/Y` 是编译期常量（换构型改这两个数），无运行期修改入口                                                                                                                  |
 | 配置         | `set_cosine_optimize_enable()` / `set_nearest_optimize_enable()` / `set_target_step_limit_enable()`                                       | 无条件写入                                                                                                                                                                                                 |
 | 配置         | `set_steer_encoder_direction(±1)`                                                                                                            | 舵向编码器极性，非 ±1 / 非有限被拒绝；`init()` 第二参已可指定，此接口用于运行期改（会覆盖 init 的设置）                                                                                                 |
-| 配置         | `set_control_period(T)`                                                                                                                       | 仅速度里程计                                                                                                                                                                                               |
+| 配置         | `set_control_period(T)`                                                                                                                       | 速度里程计与解算角速度差分                                                                                                                                                                                               |
+| 配置   | `set_solution_angle_rate_filter_tf(tf)` | 解算角速度前馈一阶低通时间常数，s，0 = 关闭 |
+| 配置   | `set_max_solution_angle_rate(r)` | 解算角速度前馈限幅，rad/s，0 = 关闭 |
+| 配置   | `set_solution_angle_rate_enable(en)` | 解算角速度前馈开关 |
 | 输入         | `update_robot_state({vx,vy,vw}, control_mode)`                                                                                                | 速度非法时**仍然**更新 `control_mode`                                                                                                                                                              |
 | 输入         | `update_now_state(steer_state_t, wheel_state_t, imu_yaw = NAN)`                                                                               | 唯一反馈入口：取 `steer.angle` / `wheel.speed` 写控制回路（逐通道校验），取两者 `angle` 提交里程计快照（整帧校验）+ IMU 航向；`imu_yaw` 默认 `NAN` = 不更新，未接 IMU 时航向保持原值而非被钉成 0 |
 | 解算         | `speed_calculate_callback()`                                                                                                                  | **速控入口**：关断力控输出 + 逆解 + 三级优化 + 限速                                                                                                                                                  |
@@ -1177,6 +1191,8 @@ void chassis_task(void)                       // 1 kHz
 # 舵轮轮系 (Steer Wheel)
 
 > 对应类：`steer_wheel_class`（[wheel_system_solution.h](./wheel_system_solution.h) / [wheel_system_solution.cpp](./wheel_system_solution.cpp)）
+> 前馈优化专题（HTML）：[steer_feedforward_optimization.html](./steer_feedforward_optimization.html)
+> 闭环仿真与参数扫描：[steer_ff_sim/README.md](../../../agent_analyse/harness/steer_ff_sim/README.md)（真实类 + 真实 PID；8 工况 / 5 前馈模式 / tf·限幅·伺服·增益·量化扫描）
 > 通用定义：参考坐标系见 [总览 §3](./wheel_system_solution.md)、轮系定义见 [总览 §4](./wheel_system_solution.md)、执行流程见 [总览 §5](./wheel_system_solution.md)、接口设计原则见 [总览 §7](./wheel_system_solution.md)。
 
 舵轮是三种轮系里唯一**不能解耦**的一种：逆解不仅要算出轮子该转多快，还要算出舵向该指哪个方向，并且方向的选择直接影响轮速的正负与有效性。因此本类在逆解之后串了一条**三级优化流水线**（就近转位 → 斜坡限幅 → 余弦优化），再叠加静止死区与全局限速。
@@ -1267,7 +1283,9 @@ static constexpr float Wheel_D2 = Lx² + Ly²;         // d², 四轮相同
 | 静止判定阈值             | `min_limit`                | 0.1                    | `vx`/`vy`(m/s) 与 `vw`(rad/s) 都 ≤ 该值视为零指令                                                 |
 | 舵向误差死区             | `steer_angle_deadband`     | 0.05 rad (≈2.9°)     | 非小陀螺模式下真实未对齐角小于该值不再修舵                                                               |
 | 就近转位翻转迟滞         | `flip_hysteresis`          | 0.1 rad (≈5.7°)      | 已反转时需 \|误差\| < 90°−迟滞 才转回，正向时需 > 90°+迟滞 才反转                                     |
-| 控制周期                 | `T`                        | 0.001 s                | 仅速度里程计使用                                                                                         |
+| 控制周期                 | `T`                        | 0.001 s                | 速度里程计与解算角速度差分                                                                                         |
+| 前馈低通时间常数         | `solution_angle_rate_filter_tf` | 0.010 s            | 解算角速度前馈一阶低通，0 = 关闭                                    |
+| 前馈幅值上限             | `max_solution_angle_rate`       | 15 rad/s           | 解算角速度前馈限幅，0 = 关闭限幅                                    |
 | 余弦优化开关             | `cosine_optimize_enable`   | `true`               | **速控与力控共用**；关闭后两条路径都不按 `cos³e` 削减出力，见 §4.4 的联动                      |
 | 就近转位开关             | `nearest_optimize_enable`  | `true`               | **速控与力控共用**；打开时目标角可加/减 π 并反转方向，关闭时只转解算（力）方向本体、`dir` 恒 +1 |
 | 斜坡限幅开关             | `target_step_limit_enable` | `true`               | **速控与力控共用**；关闭后两条路径的舵向目标都直接跟随                                             |
@@ -1299,9 +1317,9 @@ vel_y = vy + vw·xᵢ        // 实现: target_speed.vy + target_speed.vw * Whee
 |v|   = √(vel_x² + vel_y²)        (arm_sqrt_f32)
 ωᵢ    = |v| / R                   → solution_speed[i]（恒 ≥ 0）
 θᵢ*   = atan2f(vel_y, vel_x)      → solution_angle[i]（单圈 [-π,π)）
-θ̇ᵢ*  = (vel_x·v̇el_y − vel_y·v̇el_x) / |v|²  → solution_angle_rate[i]（速度环目标前馈）
+θ̇ᵢ*  = wrap(θᵢ*(k) − θᵢ*(k−1)) / T     → solution_angle_rate[i]（速度环目标前馈）
 
-# v̇el_x = vw_meas·target.vy ,  v̇el_y = −vw_meas·target.vx（底盘旋转使机体系速度指令以 −vw 旋转, 轮心偏置项在机体系内不随转）
+# 解算角差分: 自动包含指令坐标系旋转、vw 加减速 (ω̇×r) 与平移指令变化; 再乘编码器方向、限幅 (±max_solution_angle_rate) 后一阶低通 (tf), 零速/锁角时清零
 ```
 
 > **耦合项符号是配套约定，不能单改一侧。** 正解与编码器里程计对应写 `uᵢ·(sinθᵢ·xᵢ − cosθᵢ·yᵢ)/d²`（见 §5、§6）；若逆解用 `(vx − vw·yᵢ, vy + vw·xᵢ)`、正解却把 `−yᵢ` 的符号翻掉，纯自旋时四轮贡献正负抵消，实测 `vw` 与里程计 `dyaw` 会恒为 0。
@@ -1747,7 +1765,10 @@ wheel.speed_odometry_callback();     // 必须在 forward_calculate_callback() �
 | 配置         | —                                                                                                                                              | 半轴距/半轮距 `Wheel_Projection_X/Y` 是编译期常量（换构型改这两个数），无运行期修改入口                                                                                                                  |
 | 配置         | `set_cosine_optimize_enable()` / `set_nearest_optimize_enable()` / `set_target_step_limit_enable()`                                       | 无条件写入                                                                                                                                                                                                 |
 | 配置         | `set_steer_encoder_direction(±1)`                                                                                                            | 舵向编码器极性，非 ±1 / 非有限被拒绝；`init()` 第二参已可指定，此接口用于运行期改（会覆盖 init 的设置）                                                                                                 |
-| 配置         | `set_control_period(T)`                                                                                                                       | 仅速度里程计                                                                                                                                                                                               |
+| 配置         | `set_control_period(T)`                                                                                                                       | 速度里程计与解算角速度差分                                                                                                                                                                                               |
+| 配置   | `set_solution_angle_rate_filter_tf(tf)` | 解算角速度前馈一阶低通时间常数，s，0 = 关闭 |
+| 配置   | `set_max_solution_angle_rate(r)` | 解算角速度前馈限幅，rad/s，0 = 关闭 |
+| 配置   | `set_solution_angle_rate_enable(en)` | 解算角速度前馈开关 |
 | 输入         | `update_robot_state({vx,vy,vw}, control_mode)`                                                                                                | 速度非法时**仍然**更新 `control_mode`                                                                                                                                                              |
 | 输入         | `update_now_state(steer_state_t, wheel_state_t, imu_yaw = NAN)`                                                                               | 唯一反馈入口：取 `steer.angle` / `wheel.speed` 写控制回路（逐通道校验），取两者 `angle` 提交里程计快照（整帧校验）+ IMU 航向；`imu_yaw` 默认 `NAN` = 不更新，未接 IMU 时航向保持原值而非被钉成 0 |
 | 解算         | `speed_calculate_callback()`                                                                                                                  | **速控入口**：关断力控输出 + 逆解 + 三级优化 + 限速                                                                                                                                                  |

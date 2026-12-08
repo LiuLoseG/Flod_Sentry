@@ -948,7 +948,7 @@ static float steer_limit_target_step(const float &__target, const float &__curre
  * @brief 舵轮初始化: 一次性写入全部可配参数
  * @param __control_method        控制方式 (速控/力控/力速混控), 记录到 control_method 供上层对照
  * @param __steer_encoder_direction 舵向编码器方向, ±1: 读数正向与几何 CCW 同向取 +1, 反向取 -1; 其它值按 +1
- * @param __control_period        控制周期(里程计回调调用间隔), s; 非法值(非有限/<=0)按 0.001 s 处理
+ * @param __control_period        控制周期(逆解/里程计回调调用间隔), s; 非法值(非有限/<=0)按 0.001 s 处理
  * @param __target_max_step       舵向目标单周期最大变化量(斜坡斜率), rad; 须 > 0
  * @param __max_wheel_speed       轮向电机最大角速度, rad/s; 须 > 0
  * @param __min_limit             静止判定阈值, m/s 与 rad/s; 允许 0
@@ -1008,6 +1008,9 @@ void steer_wheel_class::init(const wheel_control_method_e &__control_method,
         status.solution_speed[i] = 0.0f;
         status.solution_angle_rate[i] = 0.0f;
 
+        last_solution_angle[i] = 0.0f;
+        solution_angle_rate_valid[i] = false;
+
         status.cosine_optimize[i] = 1.0f;
 
         status.optimize_speed[i] = 0.0f;
@@ -1062,6 +1065,7 @@ void steer_wheel_class::inverse_calculate_callback()
             status.optimize_speed[i] = 0.0f;
             status.wheel_torque[i] = 0.0f;
             status.solution_angle_rate[i] = 0.0f;
+            solution_angle_rate_valid[i] = false;
         }
         status.torque_components = {};
         return;
@@ -1085,26 +1089,46 @@ void steer_wheel_class::inverse_calculate_callback()
 
         status.solution_speed[i] = vel_modulus / Wheel_Radius; // 轮向角速度, rad/s
 
-        // 舵向解算角速度: dθi/dt = (vx·dvy/dt − vy·dvx/dt) / |vi|² = (vi × dvi/dt)z / |vi|²
-        // 底盘旋转使机体系速度指令以 −vw 旋转, 故 dv_i/dt = (vw·vy, −vw·vx) (平动分量, 轮心偏置项在机体系内不随转)
-        // 该值只作舵向速度环的目标速度前馈, 不参与舵向角解算
-        if (vel_modulus > min_limit)
-        {
-            const float yaw_rate = robot_speed.vw;
-            const float t_dot_x = yaw_rate * target_speed.vy;
-            const float t_dot_y = -yaw_rate * target_speed.vx;
-            status.solution_angle_rate[i] = steer_encoder_direction *
-                (vel_x * t_dot_y - vel_y * t_dot_x) / (vel_modulus * vel_modulus);
-        }
-        else
-        {
-            status.solution_angle_rate[i] = 0.0f;
-        }
-        
         // 无速度分量时 atan2f(0,0) 无意义, 保持当前舵向角;这里要折成几何角(单圈、不含零位), 否则与其它分支的坐标系不一致
         status.solution_angle[i] = (vel_modulus > 0.0f)
                                    ? atan2f(vel_y, vel_x)
                                    : steer_encoder_direction * basic_math_modulus_normalization(status.now_angle[i] - Enc_Zero_Angle[i], 2.0f * PI);
+
+        // 舵向解算角速度前馈，对解算角做差分, 自动包含指令坐标系旋转、vw 加减速 (ω̇×r) 与平移指令变化.
+        if (solution_angle_rate_enable && vel_modulus > min_limit)
+        {
+            float rate_raw = 0.0f;
+
+            // 首拍只建立基准, 不产生差分尖峰
+            if (solution_angle_rate_valid[i])
+            {
+                rate_raw = basic_math_modulus_normalization(status.solution_angle[i] - last_solution_angle[i], 2.0f * PI) / control_period;
+            }
+
+            last_solution_angle[i] = status.solution_angle[i];
+            solution_angle_rate_valid[i] = true;
+
+            // 差分在几何域, 换到编码器域 (与 optimize_angle / now_angle 同域)
+            rate_raw *= steer_encoder_direction;
+
+            // 幅值上限，防止轮心速度过零附近解算角速率会发散, 限幅防止速度环目标饱和
+            if (max_solution_angle_rate > 0.0f)
+            {
+                rate_raw = basic_math_constrain(rate_raw, -max_solution_angle_rate, max_solution_angle_rate);
+            }
+
+            // 一阶低通，抑制 yaw_angular_offset 量化与差分噪声; tf <= 0 时直通
+            const float alpha = (solution_angle_rate_filter_tf > 0.0f)
+                                    ? control_period / (solution_angle_rate_filter_tf + control_period)
+                                    : 1.0f;
+            status.solution_angle_rate[i] = alpha * rate_raw + (1.0f - alpha) * status.solution_angle_rate[i];
+        }
+        else
+        {
+            // 无有效速度方向 (解算角被锁定为当前反馈): 丢弃差分基准, 前馈清零
+            status.solution_angle_rate[i] = 0.0f;
+            solution_angle_rate_valid[i] = false;
+        }
     }
 
     // 舵向目标规划: 就近转位 + 斜坡限幅 + 死区 + 余弦削减
@@ -1118,6 +1142,7 @@ void steer_wheel_class::inverse_calculate_callback()
             status.error_angle[i]         = 0.0f;
             status.cosine_optimize[i]     = 1.0f;
             status.solution_angle_rate[i] = 0.0f; // 目标角已锁定, 无角速度前馈
+            solution_angle_rate_valid[i]  = false;
 
             optimize_angle_valid[i] = true; // 本拍输出可作为下一拍的斜坡基准
             continue;
@@ -1426,6 +1451,7 @@ void steer_wheel_class::force_calculate_core()
         for (uint8_t i = 0; i < 4; i++)
         {
             status.solution_angle_rate[i] = 0.0f;
+            solution_angle_rate_valid[i] = false;
         }
     }
 

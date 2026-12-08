@@ -525,9 +525,15 @@ public:
     inline void set_nearest_optimize_enable(const bool &__enable);
     // 舵向目标斜坡限幅开关 (速控与力控共用)
     inline void set_target_step_limit_enable(const bool &__enable);
+    // 解算角速度前馈一阶低通时间常数, s (允许 0 = 关闭)
+    inline void set_solution_angle_rate_filter_tf(const float &__tf);
+    // 解算角速度前馈上限, rad/s (允许 0 = 关闭限幅)
+    inline void set_max_solution_angle_rate(const float &__rate);
+    // 解算角速度前馈开关
+    inline void set_solution_angle_rate_enable(const bool &__enable);
     // 舵向编码器方向 +1 
     inline void set_steer_encoder_direction(const float &__direction);
-    // 控制周期(里程计回调调用间隔), s; 仅速度里程计积分使用
+    // 控制周期(逆解/里程计回调调用间隔), s; 速度里程计积分与解算角速度差分共用
     inline void set_control_period(const float &__control_period);
 
     // 更新底盘目标速度和控制模式
@@ -621,8 +627,14 @@ protected:
     float flip_hysteresis = 0.1f;
     // 舵向电机方向(与解算正方向一致为正±1)
     float steer_encoder_direction = 1.0f;
-    // 控制周期(里程计回调调用间隔), s; 仅速度里程计积分使用
+    // 控制周期(逆解/里程计回调调用间隔), s; 速度里程计积分与解算角速度差分共用
     float control_period = 0.001f;
+    // 解算角速度前馈一阶低通时间常数, s (<=0 关闭)
+    float solution_angle_rate_filter_tf = 0.010f;
+    // 解算角速度前馈上限, rad/s (<=0 关闭限幅)
+    float max_solution_angle_rate = 12.0f;
+    // 解算角速度前馈开关
+    bool solution_angle_rate_enable = true;
     // 优化开关: 余弦削减 / 就近转位 / 舵向斜坡限幅
     bool cosine_optimize_enable = true;
     bool nearest_optimize_enable = true;
@@ -651,6 +663,9 @@ protected:
     bool first_fb_flag = true;
     // 舵向斜坡基准有效性: init()/zero_force() 后为 false, 首拍直接从当前反馈接管, 避免从 0 跳变
     bool optimize_angle_valid[4] = {false, false, false, false};
+    // 解算角速度差分基准(几何角, 单圈), rad: 零速/锁角/纯力控后失效, 下一拍重新接管
+    float last_solution_angle[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    bool solution_angle_rate_valid[4] = {false, false, false, false};
     // 编码器里程计零帧抑制累积器: 未达死区的机体系位移暂存于此, 达阈值后一次积分
     float odom_residual_dx = 0.0f;
     float odom_residual_dy = 0.0f;
@@ -1242,6 +1257,31 @@ inline void steer_wheel_class::set_target_step_limit_enable(const bool &__enable
     target_step_limit_enable = __enable;
 }
 
+inline void steer_wheel_class::set_solution_angle_rate_filter_tf(const float &__tf)
+{
+    // 0 = 关闭低通; 负值/非有限值拒绝
+    if (!isfinite(__tf) || __tf < 0.0f)
+    {
+        return;
+    }
+    solution_angle_rate_filter_tf = __tf;
+}
+
+inline void steer_wheel_class::set_max_solution_angle_rate(const float &__rate)
+{
+    // 0 = 关闭限幅; 负值/非有限值拒绝
+    if (!isfinite(__rate) || __rate < 0.0f)
+    {
+        return;
+    }
+    max_solution_angle_rate = __rate;
+}
+
+inline void steer_wheel_class::set_solution_angle_rate_enable(const bool &__enable)
+{
+    solution_angle_rate_enable = __enable;
+}
+
 inline void steer_wheel_class::set_steer_encoder_direction(const float &__direction)
 {
     // 只接受 ±1: 其它值既不是"同向"也不是"反向", 直接忽略避免引入莫名的比例缩放
@@ -1255,7 +1295,7 @@ inline void steer_wheel_class::set_steer_encoder_direction(const float &__direct
 
 inline void steer_wheel_class::set_control_period(const float &__control_period)
 {
-    // 速度里程计以该周期做积分, 必须是有限正值
+    // 速度里程计与解算角速度差分都以该周期计时, 必须是有限正值
     if (!isfinite(__control_period) || __control_period <= 0.0f)
     {
         return;

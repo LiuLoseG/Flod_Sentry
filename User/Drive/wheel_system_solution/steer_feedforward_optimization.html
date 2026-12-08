@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>舵轮解算角速度前馈优化说明 · Flod Chassis</title>
+<style>
+:root{
+  --bg:#f1f5f9; --card:#ffffff; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0;
+  --blue:#2563eb; --blue-soft:#dbeafe; --green:#059669; --green-soft:#d1fae5;
+  --orange:#ea580c; --orange-soft:#ffedd5; --red:#dc2626; --red-soft:#fee2e2;
+  --purple:#7c3aed; --purple-soft:#ede9fe;
+  --code-bg:#0f172a; --code-ink:#e2e8f0; --radius:14px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  font-size:16px;line-height:1.78;-webkit-font-smoothing:antialiased}
+a{color:var(--blue);text-decoration:none}
+a:hover{text-decoration:underline}
+code{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Code",monospace;font-size:.92em}
+.hero{background:
+  radial-gradient(1100px 480px at 15% -20%, #1e3a8a 0%, transparent 62%),
+  radial-gradient(900px 420px at 95% 0%, #4c1d95 0%, transparent 58%),
+  #0b1220;
+  color:#fff;padding:54px 24px 40px}
+.hero-inner{max-width:1200px;margin:0 auto}
+.eyebrow{font-size:12.5px;letter-spacing:.16em;text-transform:uppercase;color:#93c5fd;font-weight:700}
+.hero h1{margin:10px 0 8px;font-size:clamp(26px,4vw,40px);line-height:1.25;letter-spacing:-.01em}
+.hero .sub{margin:0;color:#cbd5e1;font-size:clamp(14.5px,1.6vw,18px);max-width:820px}
+.hero .meta{margin-top:14px;color:#94a3b8;font-size:13px}
+.hero-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-top:26px}
+.metric{background:rgba(255,255,255,.07);border:1px solid rgba(148,163,184,.28);border-radius:14px;padding:14px 16px;backdrop-filter:blur(4px)}
+.metric .k{font-size:12.5px;color:#bfdbfe;letter-spacing:.02em}
+.metric .v{font-size:21px;font-weight:750;margin-top:4px;font-variant-numeric:tabular-nums}
+.metric .v .from{color:#94a3b8;font-weight:500;font-size:15px}
+.metric .v .to{color:#6ee7b7}
+.metric .d{margin-top:4px;font-size:12.5px;color:#94a3b8}
+.layout{max-width:1200px;margin:0 auto;padding:34px 24px 70px;display:grid;grid-template-columns:252px minmax(0,1fr);gap:30px}
+.toc{position:sticky;top:22px;align-self:start;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px 18px 14px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.toc h4{margin:0 0 10px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.toc ol{margin:0;padding-left:18px;font-size:14px}
+.toc li{margin:5px 0}
+.toc a{color:#334155}
+.toc a:hover{color:var(--blue)}
+main{min-width:0}
+section{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:28px 30px;margin-bottom:26px;box-shadow:0 1px 2px rgba(15,23,42,.04);scroll-margin-top:20px}
+h2{display:flex;align-items:center;gap:11px;margin:0 0 16px;font-size:22px;letter-spacing:-.01em}
+h2 .num{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;border-radius:9px;background:var(--blue-soft);color:var(--blue);font-size:14.5px;font-weight:800}
+h3{font-size:17px;margin:24px 0 8px;letter-spacing:-.01em}
+h4{font-size:15px;margin:18px 0 6px}
+p{margin:10px 0}
+ul,ol{margin:10px 0;padding-left:22px}
+li{margin:5px 0}
+.muted{color:var(--muted)}
+.small{font-size:13.5px}
+.lead{font-size:16.5px;color:#334155}
+.table-wrap{overflow-x:auto;margin:14px 0;border:1px solid var(--line);border-radius:11px}
+table{border-collapse:collapse;width:100%;font-size:14.2px;min-width:520px}
+th,td{border-bottom:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+thead th{background:#f8fafc;font-weight:650;white-space:nowrap}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#f8fafc}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hl{background:#ecfdf5}
+.warn-cell{color:#b91c1c;font-weight:600}
+pre{background:var(--code-bg);color:var(--code-ink);border-radius:12px;padding:15px 18px;overflow:auto;font-size:13.2px;line-height:1.72;margin:14px 0}
+pre code{font-size:inherit}
+pre .c{color:#94a3b8}
+pre .k{color:#7dd3fc}
+pre .n{color:#fbbf24}
+pre .s{color:#86efac}
+.eq{background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;padding:11px 15px;margin:12px 0;
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:14px;overflow-x:auto}
+.callout{border-left:4px solid var(--blue);background:#eff6ff;padding:12px 15px;border-radius:0 10px 10px 0;margin:16px 0;font-size:14.5px}
+.callout.ok{border-color:var(--green);background:#ecfdf5}
+.callout.warn{border-color:var(--orange);background:#fff7ed}
+.callout.danger{border-color:var(--red);background:#fef2f2}
+.callout b{font-weight:700}
+.badge{display:inline-block;font-size:11.5px;font-weight:800;padding:2px 9px;border-radius:999px;letter-spacing:.03em;vertical-align:1px}
+.badge.p0{background:var(--red-soft);color:#991b1b}
+.badge.p1{background:var(--orange-soft);color:#9a3412}
+.badge.ok{background:var(--green-soft);color:#065f46}
+.badge.info{background:var(--blue-soft);color:#1e40af}
+.defects{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;margin:16px 0}
+.defect{border:1px solid var(--line);border-radius:12px;padding:16px 16px 12px;background:#fff}
+.defect h4{margin:6px 0 6px;font-size:15px}
+.defect p{margin:6px 0;font-size:13.8px;color:#475569}
+.defect .ev{font-size:12.8px;color:#64748b;border-top:1px dashed var(--line);padding-top:8px;margin-top:10px}
+.two-col{display:grid;grid-template-columns:1.05fr .95fr;gap:24px;align-items:center}
+@media(max-width:900px){.two-col{grid-template-columns:1fr}}
+.diagram{width:100%;height:auto;display:block;background:#fff;border:1px solid var(--line);border-radius:12px}
+.figure-cap{font-size:12.8px;color:var(--muted);margin-top:6px;text-align:center}
+.metric-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:16px 0}
+.mcard{border:1px solid var(--line);border-radius:12px;padding:15px 16px;background:#fff}
+.mcard .t{font-size:12.8px;color:var(--muted)}
+.mcard .n{font-size:22px;font-weight:750;margin:3px 0;font-variant-numeric:tabular-nums}
+.mcard .n small{font-size:13px;color:var(--muted);font-weight:500}
+.bars{margin:10px 0}
+.bar-row{display:grid;grid-template-columns:108px 1fr 70px;gap:10px;align-items:center;margin:9px 0;font-size:13.5px}
+.bar-track{height:11px;background:#eef2f7;border-radius:999px;overflow:hidden}
+.bar{height:100%;border-radius:999px;transition:width .3s ease}
+.bar-val{text-align:right;font-variant-numeric:tabular-nums;color:#334155}
+.legend{display:flex;flex-wrap:wrap;gap:16px;margin:6px 0 0;font-size:13px;color:#475569}
+.legend i{display:inline-block;width:22px;height:3px;border-radius:2px;margin-right:6px;vertical-align:3px}
+.chart-card{border:1px solid var(--line);border-radius:12px;padding:14px 14px 6px;background:#fff;margin:16px 0}
+.chart-card h4{margin:0 0 4px;font-size:14px}
+.chart-card .hint{font-size:12.5px;color:var(--muted);margin:0 0 8px}
+.flow-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:14px 0}
+.flow{border:1px solid var(--line);border-radius:11px;padding:11px 13px;background:#f8fafc;font-size:13.5px}
+.flow b{display:block;font-size:13.8px;color:#0f172a}
+.flow span{color:var(--muted);font-size:12.6px}
+footer{max-width:1200px;margin:0 auto;padding:0 24px 50px;color:var(--muted);font-size:13px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+@media(max-width:1000px){
+  .layout{grid-template-columns:1fr;padding:24px 16px 60px}
+  .toc{position:static}
+  section{padding:22px 18px}
+  .hero{padding:40px 18px 32px}
+}
+@media print{
+  body{background:#fff}
+  .toc{display:none}
+  .layout{display:block;padding:0}
+  section{box-shadow:none;break-inside:avoid}
+  .hero{background:#0b1220 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-inner">
+    <div class="eyebrow">Flod_Chassis · 舵轮底盘 · wheel_system_solution</div>
+    <h1>舵轮解算角速度前馈优化</h1>
+    <p class="sub">从"小陀螺走不直"到解算角差分 + 限幅 + 低通：把只对稳态有效的解析前馈，改成对加减速、坐标系变化和运动学奇点都成立的实现。</p>
+    <div class="meta">2026-12-08 · 对应上一版提交 08eadfc（角速度前馈补偿测试·暂存）之后的修正</div>
+
+    <div class="hero-metrics">
+      <div class="metric">
+        <div class="k">稳态方向误差（3.5 rad/s + 0.6 m/s）</div>
+        <div class="v"><span class="from">12.2°</span> → <span class="to">2.6°</span></div>
+        <div class="d">无前馈 → 优化后</div>
+      </div>
+      <div class="metric">
+        <div class="k">加速段峰值舵向跟踪误差</div>
+        <div class="v"><span class="from">34.1°</span> → <span class="to">7.9°</span></div>
+        <div class="d">旧解析前馈 → 新差分前馈</div>
+      </div>
+      <div class="metric">
+        <div class="k">云台跟随时误动作</div>
+        <div class="v"><span class="from">6.2°</span> → <span class="to">0.01°</span></div>
+        <div class="d">指令坐标系不旋转时不应有前馈</div>
+      </div>
+      <div class="metric">
+        <div class="k">轮速过零工况前馈峰值</div>
+        <div class="v"><span class="from">61.7</span> → <span class="to">15.0</span> rad/s</div>
+        <div class="d">无限幅 → 限幅保护速度环</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="toc">
+    <h4>目录</h4>
+    <ol>
+      <li><a href="#summary">摘要</a></li>
+      <li><a href="#background">背景与问题现象</a></li>
+      <li><a href="#model">模型、符号与坐标系</a></li>
+      <li><a href="#v1">旧实现（v1）及其适用条件</a></li>
+      <li><a href="#defects">缺陷分析</a></li>
+      <li><a href="#v2">新实现（v2）</a></li>
+      <li><a href="#sim">闭环仿真验证</a></li>
+      <li><a href="#tuning">参数与调参指南</a></li>
+      <li><a href="#limits">剩余限制与后续</a></li>
+      <li><a href="#files">代码与文档变更</a></li>
+      <li><a href="#appendix">附录：推导与原始数据</a></li>
+    </ol>
+  </aside>
+
+  <main>
+
+    <section id="summary">
+      <h2><span class="num">1</span>摘要</h2>
+      <p class="lead">小陀螺（边平移边自旋）时，机体系速度指令随底盘偏航持续旋转，四个舵向目标角必须同步旋转。舵向位置环 + 速度环存在相位滞后，轮速方向落后于指令，合力方向随之偏离，表现为"走不直"。</p>
+      <ul>
+        <li><b>v1（已提交的解析式）</b>：只补偿"指令随底盘旋转"一项，<b>稳态</b>方向误差 12.2° → 2.5°，方向正确；但小陀螺加减速时漏掉 <code>ω̇×r</code> 与平移指令加速度，ramp 内 34.5% 的时间前馈与真实需求<b>反号</b>，峰值舵向误差反而从 31.2° 恶化到 34.1°。</li>
+        <li><b>v1 的第二个问题</b>：旋转速率取 <code>robot_speed.vw</code>（轮速正解），而不是指令坐标系的旋转率 <code>d(yaw_angular_offset)/dt</code>。云台跟随/锁死时指令不旋转，前馈却按底盘 ω 拧舵向，仿真引入 6.2° 误差。</li>
+        <li><b>v2（本次修正）</b>：直接对<b>解算角</b>做差分（<code>wrap(θ_k − θ_{k−1}) / T</code>），自动包含坐标系旋转、<code>ω̇×r</code>、平移指令变化；再乘编码器方向、限幅（默认 ±15 rad/s）、一阶低通（默认 10 ms），并在零速/锁角/纯力控分支清零。</li>
+        <li><b>结果</b>：加速段瞬态方向误差 3.8° → <b>1.8°</b>，峰值舵向误差 0.59 rad → <b>0.14 rad</b>；减速段 0.62 rad → <b>0.14 rad</b>；云台跟随 6.2° → <b>0.01°</b>；轮速过零处前馈峰值 61.7 → <b>15 rad/s（限幅）</b>。稳态维持 2.6°（比 v1 的 2.5° 仅多 0.1°，是低通的代价）。</li>
+      </ul>
+      <div class="callout ok"><b>一句话：</b>前馈量从"用解析模型预测"改为"量出目标角本身的速度"，模型的全部遗漏项自然消失；再用限幅与低通把工程风险（奇点、量化噪声）压住。</div>
+    </section>
+
+    <section id="background">
+      <h2><span class="num">2</span>背景与问题现象</h2>
+      <p>舵轮底盘每个轮组有"舵向电机 + 轮向电机"。上层给出机体系目标速度 <code>{vx, vy, vw}</code>，逆解算出每个轮心的速度矢量，取其极角作为舵向目标角 θ*、取模长 / 轮半径作为轮向目标角速度。</p>
+      <div class="flow-grid">
+        <div class="flow"><b>目标速度</b><span>机体系 {vx, vy, vw}，经斜坡与坐标系旋转</span></div>
+        <div class="flow"><b>逆运动学</b><span>轮心速度 → 舵向角 θ* / 轮速 ω<sub>w</sub> / 解算角速度</span></div>
+        <div class="flow"><b>舵向位置环</b><span>角度误差 → 速度目标（P + 微分先行，输出限幅 6.8 rad/s）</span></div>
+        <div class="flow"><b>舵向速度环</b><span>速度误差 → 力矩（PI，输出限幅 1.2）</span></div>
+      </div>
+      <p>小陀螺模式下，底盘以 vw 自旋，而操作手的速度指令通常定义在<b>云台/惯性系</b>。机体系里的平移指令因此以 −vw 旋转，导致轮心速度方向、进而舵向目标角持续旋转。</p>
+      <div class="callout warn">
+        <b>注意区分两种工况：</b><br>
+        · <b>原地纯自旋</b>（vx = vy = 0）：轮心速度只有切向分量，机体系里方向不变，舵向角<b>不需要</b>旋转，前馈应为 0。<br>
+        · <b>边平移边自旋</b>（本问题）：平移矢量随底盘旋转，舵向角需要以变化的速率跟随——这才是"小陀螺走不直"的工况。
+      </div>
+      <p>没有前馈时，位置环是"误差驱动"的：目标角以速率 θ̇ 匀速旋转，位置环必须存在稳态误差 <code>e ≈ θ̇ / k<sub>p</sub></code> 才能产出对应的速度。舵向角滞后 → 四个轮子的实际速度方向整体旋转 → 机体系合力方向滞后 → 世界系速度方向偏离指令，产生横向漂移。</p>
+      <p>前馈的任务，就是把"目标角本身的速度"直接加到速度环目标上，让位置环只需修正残差。</p>
+    </section>
+
+    <section id="model">
+      <h2><span class="num">3</span>模型、符号与坐标系</h2>
+      <h3>符号约定</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>符号</th><th>含义</th><th>单位 / 说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>V = (Vx, Vy)</code></td><td>云台/惯性系平移指令</td><td>m/s，缓变</td></tr>
+            <tr><td><code>δ</code></td><td>指令坐标系相对机体的偏航偏移 <code>yaw_angular_offset</code></td><td>rad，机体系指令 = R(−δ)·V</td></tr>
+            <tr><td><code>ω</code></td><td>底盘偏航角速度 <code>vw</code></td><td>rad/s，CCW 为正</td></tr>
+            <tr><td><code>r_i = (x_i, y_i)</code></td><td>轮心相对底盘中心的位置</td><td>m，机体系固定</td></tr>
+            <tr><td><code>v_i = (vel_x, vel_y)</code></td><td>轮心速度（机体系）</td><td>m/s</td></tr>
+            <tr><td><code>θ_i</code></td><td>舵向几何角</td><td>rad，<code>atan2(vel_y, vel_x)</code></td></tr>
+            <tr><td><code>s</code></td><td><code>steer_encoder_direction</code></td><td>±1，几何域 → 编码器域</td></tr>
+            <tr><td><code>T</code></td><td>逆解 / 里程计回调周期</td><td>s，本车 1 ms</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure style="margin:18px 0 4px">
+        <svg class="diagram" viewBox="0 0 900 380" role="img" aria-label="轮心速度分解示意">
+          <defs>
+            <marker id="aBlue" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#2563eb"/></marker>
+            <marker id="aOrange" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#ea580c"/></marker>
+            <marker id="aGreen" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#059669"/></marker>
+            <marker id="aGray" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#94a3b8"/></marker>
+          </defs>
+
+          <!-- chassis -->
+          <rect x="470" y="90" width="250" height="210" rx="20" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+          <text x="595" y="76" text-anchor="middle" font-size="16" fill="#475569">底盘（机体系）</text>
+
+          <!-- axes -->
+          <circle cx="595" cy="195" r="5" fill="#0f172a"/>
+          <text x="607" y="190" font-size="15" fill="#64748b">O</text>
+          <line x1="595" y1="195" x2="685" y2="195" stroke="#94a3b8" stroke-dasharray="6 5" marker-end="url(#aGray)"/>
+          <text x="694" y="200" font-size="15" fill="#64748b">+X</text>
+          <line x1="595" y1="195" x2="595" y2="105" stroke="#94a3b8" stroke-dasharray="6 5" marker-end="url(#aGray)"/>
+          <text x="585" y="98" font-size="15" fill="#64748b">+Y</text>
+
+          <!-- wheel position -->
+          <circle cx="700" cy="125" r="13" fill="#e2e8f0" stroke="#64748b" stroke-width="2"/>
+          <line x1="595" y1="195" x2="700" y2="125" stroke="#94a3b8" stroke-width="1.8" marker-end="url(#aGray)"/>
+          <text x="640" y="152" font-size="15" fill="#475569">rᵢ</text>
+
+          <!-- velocity components -->
+          <line x1="700" y1="125" x2="806" y2="125" stroke="#2563eb" stroke-width="3.4" marker-end="url(#aBlue)"/>
+          <text x="742" y="113" font-size="15" fill="#2563eb">v（平移）</text>
+          <line x1="700" y1="125" x2="640" y2="65" stroke="#ea580c" stroke-width="3.4" marker-end="url(#aOrange)"/>
+          <text x="626" y="52" font-size="15" fill="#ea580c">ω×rᵢ</text>
+          <line x1="700" y1="125" x2="794" y2="59" stroke="#059669" stroke-width="3.4" marker-end="url(#aGreen)"/>
+          <text x="800" y="52" font-size="15" fill="#059669">vᵢ（合成）</text>
+          <path d="M742,125 A42,42 0 0 1 733,94" fill="none" stroke="#0f172a" stroke-width="1.8"/>
+          <text x="748" y="150" font-size="15" fill="#0f172a">θᵢ</text>
+
+          <!-- formulas -->
+          <text x="40" y="120" font-size="16" fill="#475569">vᵢ = v + ω ẑ×rᵢ</text>
+          <text x="40" y="155" font-size="16" fill="#475569">θᵢ = atan2(vel_y, vel_x)</text>
+          <text x="40" y="190" font-size="16" fill="#475569">ω_wheel,i = |vᵢ| / R</text>
+          <text x="40" y="225" font-size="16" fill="#475569">v = R(−δ)·V</text>
+          <text x="40" y="312" font-size="15.5" fill="#64748b">机体系平移分量随底盘旋转 →</text>
+          <text x="40" y="344" font-size="15.5" fill="#64748b">θ 需要持续跟随，这就是前馈的来源</text>
+        </svg>
+        <figcaption class="figure-cap">图 1：轮心速度 = 机体系平移 + ω×r，舵向角取合成矢量极角</figcaption>
+      </figure>
+
+      <h3>基本方程</h3>
+      <div class="eq">v_i = ( vx − ω·y_i ,  vy + ω·x_i )</div>
+      <div class="eq">θ_i = atan2(vel_y, vel_x)    ω_wheel,i = |v_i| / R</div>
+      <div class="eq">dθ_i/dt = [ v_i × dv_i/dt ]_z / |v_i|² = (vel_x·dvel_y/dt − vel_y·dvel_x/dt) / |v_i|²</div>
+      <p>其中机体系指令满足 <code>[vx, vy] = R(−δ)·[Vx, Vy]</code>，所以它的导数是：</p>
+      <div class="eq">dv_i/dt = δ̇·(vy, −vx) + R(−δ)·[V̇x, V̇y] + ω̇·(−y_i, x_i)</div>
+      <p class="muted small">三项依次是：指令坐标系旋转、平移指令自身加/减速、底盘角加速度带来的切向分量变化。v1 只保留了第一项，并且把 δ̇ 近似成实测 ω。</p>
+
+      <h3>编码器域</h3>
+      <p>位置环与速度环都在编码器域工作：<code>θ_enc = s·θ_geo + Enc_Zero_Angle</code>。零位是常量，求导后消失，因此角速度只需乘一次 <code>s</code>。本车 <code>s = −1</code>，仿真与实车都按此验证。</p>
+    </section>
+
+    <section id="v1">
+      <h2><span class="num">4</span>旧实现（v1）及其适用条件</h2>
+      <p>v1 在逆解里用解析式补偿"指令随底盘旋转"一项：</p>
+      <pre><code><span class="c">// v1：解析式（只含旋转项）</span>
+<span class="k">const float</span> yaw_rate = robot_speed.vw;               <span class="c">// 轮速正解得到的实测 yaw rate</span>
+<span class="k">const float</span> t_dot_x = yaw_rate * target_speed.vy;
+<span class="k">const float</span> t_dot_y = -yaw_rate * target_speed.vx;
+status.solution_angle_rate[i] = steer_encoder_direction *
+    (vel_x * t_dot_y - vel_y * t_dot_x) / (vel_modulus * vel_modulus);</code></pre>
+      <p>它成立需要同时满足三个条件：</p>
+      <ol>
+        <li>指令坐标系的旋转率 δ̇ <b>恰好等于</b>实测底盘 yaw rate（云台惯性稳定、无打滑、无反馈延迟）；</li>
+        <li>ω 不随时间变化（<code>ω̇ = 0</code>）；</li>
+        <li>平移指令本身不加速（<code>V̇ = 0</code>）。</li>
+      </ol>
+      <p>稳态小陀螺时条件 1、2 近似成立，所以 v1 把稳态方向误差从 12.2° 压到 2.5°，方向是对的。但小陀螺进入/退出（ω 斜坡 12 rad/s²）、操作手改平移、云台跟随等工况，三个条件都会破。</p>
+      <div class="callout"><b>结论：</b>v1 不是"错公式"，而是"只对稳态近似成立的公式"。要修的不是符号，而是模型覆盖范围与速率来源。</div>
+    </section>
+
+    <section id="defects">
+      <h2><span class="num">5</span>缺陷分析</h2>
+      <div class="defects">
+        <div class="defect">
+          <span class="badge p0">P0</span>
+          <h4>1. 漏掉 ω̇×r 与平移加速度</h4>
+          <p>加减速时 <code>ω̇×r_i</code> 项会主导角速度，v1 既漏符号又漏幅值。ramp 内 34.5% 的轮-时间前馈与真实需求反号。</p>
+          <div class="ev">加速 t=0.05 s：真实 +4.06 rad/s，v1 给出 −0.70 rad/s；峰值舵向误差 0.59 rad（无前馈 0.55 rad）。</div>
+        </div>
+        <div class="defect">
+          <span class="badge p0">P0</span>
+          <h4>2. 速率来源不对</h4>
+          <p>正确量是指令坐标系旋转率 <code>d(yaw_angular_offset)/dt</code>；<code>robot_speed.vw</code> 只是"底盘实际 yaw 率"，云台跟随/锁死时二者完全不同。</p>
+          <div class="ev">跟随模式（δ 恒定）：v1 引入 6.2° 方向误差；v2 与无前馈一致（0.01°）。</div>
+        </div>
+        <div class="defect">
+          <span class="badge p1">P1</span>
+          <h4>3. 时间基准混用</h4>
+          <p><code>vel_x/vel_y</code> 用指令 <code>target_speed.vw</code> 构造，微分项却用实测 <code>robot_speed.vw</code>；加速时两者不等，模型内部不自洽。</p>
+          <div class="ev">同一拍内同一物理量应只有一个来源。</div>
+        </div>
+        <div class="defect">
+          <span class="badge p0">P0</span>
+          <h4>4. 奇点附近幅值无界</h4>
+          <p>门限只有 <code>|v_i| &gt; min_limit = 0.03</code>，刚过门限时速率按 <code>ω·|V|/|v_i|</code> 放大；位置环的 ±6.8 rad/s 限幅被前馈绕过。</p>
+          <div class="ev">网格扫描：V=0.9 / ω=3.5 时 |v_i| 可低至 0.051 m/s，前馈达 61.7 rad/s；典型 0.6/3.5 也有 8.4 rad/s。</div>
+        </div>
+        <div class="defect">
+          <span class="badge p1">P1</span>
+          <h4>5. 伺服带宽残差</h4>
+          <p>即使前馈完全准确，速度环慢极点约 <code>k_i/k_p ≈ 9 rad/s</code>，跟不上目标角速度的往复变化，稳态仍残差约 2.5°。</p>
+          <div class="ev">差分"真值"前馈在稳态同样是 2.5°，说明残差来自伺服而不是前馈模型。</div>
+        </div>
+      </div>
+
+      <h3>5.1 完整导数与瞬态方向</h3>
+      <p>把第 3 节的三项代回角速度公式。小陀螺加速（ω: 0→3.5 rad/s，角加速度 12 rad/s²，V=0.6 m/s）时，轮 0 在 t=0.05 s 的分解如下（几何域，CCW 为正）：</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>分量</th><th class="num">数值 (rad/s)</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>旋转项 <code>δ̇·(vy, −vx)</code></td><td class="num">−0.70</td><td>v1 唯一保留的项</td></tr>
+            <tr><td>角加速度项 <code>ω̇·(−y_i, x_i)</code></td><td class="num">+4.76</td><td>v1 漏掉，且起主导</td></tr>
+            <tr><td>平移加速度项</td><td class="num">≈ 0</td><td>本工况平移方向不变</td></tr>
+            <tr class="hl"><td><b>真实目标角速度</b></td><td class="num"><b>+4.06</b></td><td>轮子应正向扫向切向</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>所以 v1 在起转初期<b>方向就是反的</b>。仿真统计（|真实速率| &gt; 1 rad/s 的 ramp 窗口）：34.5% 的"轮×时间"前馈与真实值反号；峰值舵向跟踪误差 0.5948 rad，比完全不加前馈的 0.5454 rad 还大。该误差下 cos³ 削减把轮速压到 <code>cos³(0.59) ≈ 0.57</code>，进一步恶化瞬态。</p>
+
+      <h3>5.2 为什么"实测 yaw rate"不能替代指令旋转率</h3>
+      <p><code>map_robot_speed</code> 用 <code>R(−yaw_angular_offset)</code> 把云台系指令转到机体系。指令角速度严格等于 <code>−d(offset)/dt</code>，不是底盘 yaw rate。二者只在"云台惯性稳定 + 无打滑 + 无延迟"时重合。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>工况</th><th>δ̇</th><th>实测 ω</th><th>v1 的行为</th></tr></thead>
+          <tbody>
+            <tr><td>小陀螺 + 云台稳定</td><td>≈ ω</td><td>ω</td><td>近似正确</td></tr>
+            <tr><td>云台跟随（随底盘转）</td><td>0</td><td>ω</td><td class="warn-cell">错误：指令没转，却拧舵向</td></tr>
+            <tr><td>打滑 / 悬空 / 顶障碍</td><td>0</td><td>失真</td><td class="warn-cell">错误：FK 的 ω 不是真实旋转</td></tr>
+            <tr><td>原地纯自旋</td><td>0</td><td>ω</td><td>正确（target vx/vy = 0 → 前馈 0）</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>跟随模式仿真：指令在机体系恒定、正确舵向角恒定；v1 让四轮以 −ω 旋转，引入 0.108 rad（6.2°）方向误差与 0.117 m 横移，而 v2 为 0.01°/0.0002 rad。</p>
+
+      <h3>5.3 运动学奇点</h3>
+      <p>轮心速度接近零时，方向角对时间的变化率可以任意大（方向本身病态）。解析式在这里除以 <code>|v_i|²</code>，只要略高于 0.03 m/s 就放大：</p>
+      <div class="eq">|θ̇_i| ≤ |δ̇|·|V| / |v_i| + |ω̇|·|r_i| / |v_i| + |V̇| / |v_i|</div>
+      <p>在 V ≤ 1.5 m/s、|ω| ≤ 3.5 rad/s 范围内做网格扫描，最坏 61.6 rad/s（V=0.9、ω=3.5、|v_i|=0.051）。位置环输出有 ±6.8 限幅，但前馈加在限幅之后，速度环目标可瞬间到几十 rad/s → 饱和、积分饱和、电流尖峰。v2 用 ±15 rad/s 限幅 + 10 ms 低通把命令压回执行器可接受的范围。</p>
+
+      <h3>5.4 伺服带宽残差</h3>
+      <p>把差分"真值"直接做前馈（无限幅、无低通）时，稳态方向误差仍有 0.0438 rad（2.5°）。原因是稳态小陀螺下舵向目标角速度也不是常数：切向分量固定、平移分量旋转，合成角速度往复变化，单轮可达 ±8 rad/s；速度环 PI 的慢极点约 9 rad/s，跟踪不上。这一项属于执行器带宽，不是前馈公式能消除的。</p>
+    </section>
+
+    <section id="v2">
+      <h2><span class="num">6</span>新实现（v2）</h2>
+      <div class="callout ok"><b>核心思想：</b>不预测，直接"量"目标角的速度。解算角序列本身就包含坐标系旋转、<code>ω̇×r</code>、平移加减速、模式切换的全部效应；差分一次即可，不需要知道这些效应的来源。</div>
+
+      <h3>6.1 计算流程</h3>
+      <div class="eq">rate_raw = wrap( θ_i(k) − θ_i(k−1) , 2π ) / T<br>
+rate_enc = clamp( s · rate_raw , ±max_solution_angle_rate )<br>
+solution_angle_rate = α·rate_enc + (1−α)·solution_angle_rate_prev ,  α = T / (tf + T)</div>
+
+      <pre><code><span class="c">// v2：解算角差分 + 编码器域 + 限幅 + 一阶低通（实际代码）</span>
+<span class="k">if</span> (solution_angle_rate_enable &amp;&amp; vel_modulus &gt; min_limit) {
+    <span class="k">float</span> rate_raw = 0.0f;
+
+    <span class="c">// 首拍只建立基准，不产生差分尖峰</span>
+    <span class="k">if</span> (solution_angle_rate_valid[i]) {
+        rate_raw = basic_math_modulus_normalization(
+                       status.solution_angle[i] - last_solution_angle[i],
+                       2.0f * PI) / control_period;
+    }
+    last_solution_angle[i] = status.solution_angle[i];
+    solution_angle_rate_valid[i] = <span class="k">true</span>;
+
+    <span class="c">// 差分在几何域，换到编码器域（与 optimize_angle / now_angle 同域）</span>
+    rate_raw *= steer_encoder_direction;
+
+    <span class="c">// 轮心速度过零附近解算角速率会发散，限幅防止速度环目标饱和</span>
+    <span class="k">if</span> (max_solution_angle_rate &gt; 0.0f) {
+        rate_raw = basic_math_constrain(rate_raw,
+                      -max_solution_angle_rate, max_solution_angle_rate);
+    }
+
+    <span class="c">// 一阶低通：抑制 yaw_angular_offset 量化与差分噪声</span>
+    <span class="k">const float</span> alpha = (solution_angle_rate_filter_tf &gt; 0.0f)
+        ? control_period / (solution_angle_rate_filter_tf + control_period)
+        : 1.0f;
+    status.solution_angle_rate[i] = alpha * rate_raw
+        + (1.0f - alpha) * status.solution_angle_rate[i];
+} <span class="k">else</span> {
+    status.solution_angle_rate[i] = 0.0f;
+    solution_angle_rate_valid[i] = <span class="k">false</span>;
+}</code></pre>
+
+      <h3>6.2 有效性状态机</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>条件</th><th>solution_angle_rate</th><th>差分基准</th><th>原因</th></tr></thead>
+          <tbody>
+            <tr><td>上电 / <code>init()</code></td><td>0</td><td>无效</td><td>避免从 0 跳变</td></tr>
+            <tr><td><code>|v_i| ≤ min_limit</code></td><td>0</td><td>无效</td><td>方向角无定义 / 病态</td></tr>
+            <tr><td><code>cmd_zero</code> 或轮速为 0（锁角）</td><td>0</td><td>无效</td><td>目标角被锁定为当前反馈</td></tr>
+            <tr><td>目标速度含 NaN</td><td>0</td><td>无效</td><td>无有效目标</td></tr>
+            <tr><td>纯力控（非混控）</td><td>0</td><td>无效</td><td>舵向目标不来自速度逆解</td></tr>
+            <tr><td>首个有效拍</td><td>0</td><td>置为有效</td><td>只建立历史基准</td></tr>
+            <tr class="hl"><td>后续有效拍</td><td>差分 → 限幅 → 低通</td><td>保持</td><td>正常前馈</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted small">锁角、非法目标、纯力控分支都会同时把 <code>solution_angle_rate_valid</code> 置 false，保证切换回速度模式时第一拍不产生"历史→当前"的巨大差分。</p>
+
+      <h3>6.3 缺陷 ↔ 修正对照</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>原缺陷</th><th>v2 的处理</th><th>仿真证据</th></tr></thead>
+          <tbody>
+            <tr><td>漏 <code>ω̇×r</code>、平移加速度</td><td>差分包含全部项</td><td>ramp 反号占比 34.5% → 0%</td></tr>
+            <tr><td>用 <code>robot_speed.vw</code></td><td>不再使用；指令不转时差分自然为 0</td><td>跟随模式 6.2° → 0.01°</td></tr>
+            <tr><td>时间基准混用</td><td>单一来源：同一拍解算角历史</td><td>模型内部自洽</td></tr>
+            <tr><td>奇点幅值无界</td><td>±15 rad/s 限幅 + 低通</td><td>最坏 61.7 → 15.0 rad/s</td></tr>
+            <tr><td>无滤波 / 开关 / 遥测</td><td>10 ms 低通 + enable 开关 + 可调上限</td><td>可在线 A/B 与调参</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>6.4 新增接口</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>接口</th><th>默认</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>get_solution_angle_rate(i)</code></td><td>—</td><td>前馈值，编码器域 rad/s；静止/锁角时为 0</td></tr>
+            <tr><td><code>set_solution_angle_rate_enable(en)</code></td><td><code>true</code></td><td>前馈开关，便于实车 A/B</td></tr>
+            <tr><td><code>set_solution_angle_rate_filter_tf(tf)</code></td><td>0.010 s</td><td>一阶低通时间常数；0 = 关闭</td></tr>
+            <tr><td><code>set_max_solution_angle_rate(r)</code></td><td>15 rad/s</td><td>前馈幅值上限；0 = 关闭限幅</td></tr>
+            <tr><td><code>control_period</code>（已有）</td><td>0.001 s</td><td>现在同时用于速度里程计与解算角差分，必须等于逆解调用周期</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout warn"><b>使用约束：</b>差分前馈依赖 <code>control_period</code> 的准确性。当前底盘任务 <code>osDelay(1)</code>，周期 1 ms，默认值正确；若以后改任务频率，必须同步 <code>set_control_period()</code>，否则前馈幅值会按比例错。</div>
+    </section>
+
+    <section id="sim">
+      <h2><span class="num">7</span>闭环仿真验证</h2>
+      <h3>7.1 仿真设置</h3>
+      <ul>
+        <li>1 kHz 步长；使用<b>真实</b> <code>steer_wheel_class</code> 与<b>真实</b> <code>pid_class</code>（角度环 12.8/0/0.002，速度环 0.105/0.95），参数与 chassis 一致。</li>
+        <li>舵向执行器建模为一阶速度环节：<code>ω̇ = (G·τ − ω)/T<sub>m</sub></code>，G=30 rad/s（每单位力矩）、T<sub>m</sub>=30 ms；轮速一阶跟随 20 ms。</li>
+        <li>底盘用无滑移运动学正解由实际舵向/轮速积分世界位姿；<code>steer_encoder_direction = −1</code>。</li>
+        <li>指令：V=0.6 m/s（轮速过零工况 0.9 m/s），小陀螺 3.5 rad/s，斜坡 12 rad/s²（与 <code>slope_speed[2]</code> 一致）。</li>
+        <li>前馈模式：无前馈 / v1 解析式 / v2 差分；另设"真实目标角速率"（解算角差分，无限幅无低通）作为参考上限。仿真器还提供 <code>none/v1/v2/oracle/lead</code> 五种模式、8 个工况与参数扫描，见 <a href="../../../agent_analyse/harness/steer_ff_sim/README.md"><code>steer_ff_sim/README.md</code></a>。</li>
+      </ul>
+      <p class="muted small">绝对数值依赖仿真执行器模型，重点是三种实现的相对关系与量级；上机后可用日志复测同一组指标。</p>
+
+      <h3>7.2 结果总表</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>工况</th><th>指标</th><th class="num">无前馈</th><th class="num">v1 解析式</th><th class="num">v2 差分（本次）</th></tr>
+          </thead>
+          <tbody>
+            <tr><td rowspan="2">稳态小陀螺<br>3.5 rad/s + 0.6 m/s</td><td>方向误差</td><td class="num">12.2°</td><td class="num">2.50°</td><td class="num hl"><b>2.64°</b></td></tr>
+            <tr><td>1.5 s 横移</td><td class="num">0.147 m</td><td class="num">0.037 m</td><td class="num hl"><b>0.039 m</b></td></tr>
+            <tr><td rowspan="3">加速 0→3.5<br>12 rad/s²</td><td>瞬态方向误差</td><td class="num">10.8°</td><td class="num">3.79°</td><td class="num hl"><b>1.84°</b></td></tr>
+            <tr><td>峰值舵向误差</td><td class="num">31.2°</td><td class="num warn-cell">34.1°</td><td class="num hl"><b>7.85°</b></td></tr>
+            <tr><td>前馈反号占比</td><td class="num">—</td><td class="num warn-cell">34.5%</td><td class="num hl"><b>0%</b></td></tr>
+            <tr><td rowspan="2">减速 3.5→0<br>12 rad/s²</td><td>峰值舵向误差</td><td class="num">49.3°</td><td class="num">35.6°</td><td class="num hl"><b>8.07°</b></td></tr>
+            <tr><td>1.5 s 横移</td><td class="num">0.058 m</td><td class="num">0.011 m</td><td class="num hl"><b>0.012 m</b></td></tr>
+            <tr><td>云台跟随<br>（指令不随底盘转）</td><td>方向误差</td><td class="num">0.01°</td><td class="num warn-cell">6.19°</td><td class="num hl"><b>0.01°</b></td></tr>
+            <tr><td>轮速过零<br>V=0.9 / ω=3.5</td><td>前馈峰值</td><td class="num">0</td><td class="num warn-cell">61.7 rad/s</td><td class="num hl"><b>15.0 rad/s（限幅）</b></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout"><b>读数：</b>v2 的稳态略逊 v1（2.64° vs 2.50°），是 10 ms 低通的代价；瞬态、跟随模式与安全性则全面胜出。对"小陀螺走不直"，稳态与加减速瞬态都进入 2° 量级。</div>
+
+      <h3>7.3 加速段：前馈跟随真实目标角速度</h3>
+      <div class="chart-card">
+        <h4>轮 0 解算角速率：真实值 vs 两种前馈（几何域，CCW 为正）</h4>
+        <p class="hint">数据来自理想反馈下的逆解快照；正负号已折算到几何域。旧实现在 0.05–0.20 s 与真实方向相反。</p>
+        <div class="legend">
+          <span><i style="background:#f59e0b"></i>v1 解析式</span>
+          <span><i style="background:#059669"></i>v2 差分 + 低通</span>
+          <span><i style="background:#2563eb"></i>真实目标角速率</span>
+        </div>
+        <svg id="ff-chart" viewBox="0 0 900 380" style="width:100%;height:auto;display:block" role="img" aria-label="前馈对比折线图"></svg>
+      </div>
+
+      <h3>7.4 峰值舵向跟踪误差</h3>
+      <div class="metric-cards">
+        <div class="mcard">
+          <div class="t">加速段峰值舵向误差</div>
+          <div class="bars">
+            <div class="bar-row"><span class="muted">无前馈</span><div class="bar-track"><div class="bar" style="width:91.5%;background:#94a3b8"></div></div><span class="bar-val">31.2°</span></div>
+            <div class="bar-row"><span class="muted">v1 解析式</span><div class="bar-track"><div class="bar" style="width:100%;background:#f59e0b"></div></div><span class="bar-val">34.1°</span></div>
+            <div class="bar-row"><span class="muted">v2 差分</span><div class="bar-track"><div class="bar" style="width:23%;background:#059669"></div></div><span class="bar-val"><b>7.9°</b></span></div>
+          </div>
+        </div>
+        <div class="mcard">
+          <div class="t">减速段峰值舵向误差</div>
+          <div class="bars">
+            <div class="bar-row"><span class="muted">无前馈</span><div class="bar-track"><div class="bar" style="width:100%;background:#94a3b8"></div></div><span class="bar-val">49.3°</span></div>
+            <div class="bar-row"><span class="muted">v1 解析式</span><div class="bar-track"><div class="bar" style="width:72.2%;background:#f59e0b"></div></div><span class="bar-val">35.6°</span></div>
+            <div class="bar-row"><span class="muted">v2 差分</span><div class="bar-track"><div class="bar" style="width:16.4%;background:#059669"></div></div><span class="bar-val"><b>8.1°</b></span></div>
+          </div>
+        </div>
+        <div class="mcard">
+          <div class="t">稳态方向误差（稳态窗口）</div>
+          <div class="bars">
+            <div class="bar-row"><span class="muted">无前馈</span><div class="bar-track"><div class="bar" style="width:100%;background:#94a3b8"></div></div><span class="bar-val">12.2°</span></div>
+            <div class="bar-row"><span class="muted">v1 解析式</span><div class="bar-track"><div class="bar" style="width:20.5%;background:#f59e0b"></div></div><span class="bar-val">2.50°</span></div>
+            <div class="bar-row"><span class="muted">v2 差分</span><div class="bar-track"><div class="bar" style="width:21.6%;background:#059669"></div></div><span class="bar-val"><b>2.64°</b></span></div>
+          </div>
+        </div>
+      </div>
+
+      <h3>7.5 低通时间常数扫描</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th class="num">tf</th><th class="num">稳态方向误差</th><th class="num">稳态峰值舵向误差</th><th class="num">加速段瞬态方向误差</th><th class="num">加速段峰值舵向误差</th></tr></thead>
+          <tbody>
+            <tr><td class="num">0 ms</td><td class="num">0.0438 rad（2.51°）</td><td class="num">0.0814 rad（4.66°）</td><td class="num">0.0318 rad（1.82°）</td><td class="num">0.1007 rad（5.77°）</td></tr>
+            <tr><td class="num">2 ms</td><td class="num">0.0442</td><td class="num">0.0882</td><td class="num">0.0317</td><td class="num">0.1081</td></tr>
+            <tr><td class="num">5 ms</td><td class="num">0.0449</td><td class="num">0.0988</td><td class="num">0.0318</td><td class="num">0.1190</td></tr>
+            <tr class="hl"><td class="num"><b>10 ms（默认）</b></td><td class="num"><b>0.0460 rad（2.64°）</b></td><td class="num"><b>0.1163 rad（6.66°）</b></td><td class="num"><b>0.0321 rad（1.84°）</b></td><td class="num"><b>0.1370 rad（7.85°）</b></td></tr>
+            <tr><td class="num">20 ms</td><td class="num">0.0486</td><td class="num">0.1494</td><td class="num">0.0345</td><td class="num">0.1704</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted small">默认扫描不带量化噪声，所以越小的 tf 越"好看"。实车 <code>yaw_angular_offset</code> 是 int16 量化（约 1e-4 rad/LSB）；仿真器支持 <code>--yaw-quant 1e-4 --yaw-hold 1</code> 模拟量化+采样保持。1 ms 更新时量化影响很小；2 ms 更新时 tf=0 的阶梯差分会顶到 15 rad/s 限幅，tf≥2 ms 才安全。10 ms 是保守默认，实车可按噪声实测在 5–20 ms 之间折中。</p>
+
+      <h3>7.6 轮速过零（运动学奇点）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>指标（V=0.9 m/s，ω=3.5 rad/s，稳态窗口）</th><th class="num">无前馈</th><th class="num">v2（限幅 15）</th><th class="num">无限幅参考（真实速率）</th></tr></thead>
+          <tbody>
+            <tr><td>方向误差</td><td class="num">10.35°</td><td class="num">5.08°</td><td class="num">2.98°</td></tr>
+            <tr><td>前馈峰值</td><td class="num">0</td><td class="num">15.0 rad/s</td><td class="num warn-cell">61.7 rad/s</td></tr>
+            <tr><td>1.5 s 横移</td><td class="num">0.214 m</td><td class="num">0.064 m</td><td class="num">0.046 m</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>这一段是物理病态区：轮心速度接近零，方向本身快速翻转，舵向伺服无论如何也跟不上。限幅的目标不是"追得更准"，而是<b>不让速度环目标冲到执行器能力之外</b>；轨迹精度仍从 0.214 m 改善到 0.064 m。</p>
+    </section>
+
+    <section id="tuning">
+      <h2><span class="num">8</span>参数与调参指南</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>参数</th><th>默认</th><th>选取建议</th></tr></thead>
+          <tbody>
+            <tr><td><code>solution_angle_rate_enable</code></td><td>true</td><td>实车 A/B 用；先开，若出现舵向抖动再分段排查</td></tr>
+            <tr><td><code>max_solution_angle_rate</code></td><td>15 rad/s</td><td>典型工况峰值 8–11 rad/s，取 1.3–1.5 倍余量；同时不超过舵向电机最大角速度与速度环可接受目标</td></tr>
+            <tr><td><code>solution_angle_rate_filter_tf</code></td><td>10 ms</td><td>量化噪声大 → 加大到 20 ms；要求更快跟随 → 减到 5 ms。与 <code>yaw_angular_offset</code> 的更新率一起看</td></tr>
+            <tr><td><code>min_limit</code>（已有）</td><td>0.03 m/s</td><td>差分不需要除法；若零速附近仍有噪声，可提高到 0.05–0.1 m/s（会牺牲极低速的补偿）</td></tr>
+            <tr><td><code>control_period</code>（已有）</td><td>0.001 s</td><td>必须等于逆解回调周期；任务频率变化时同步修改</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>台架/实车验证步骤</h3>
+      <ol>
+        <li>悬空或架车，进入小陀螺：记录 <code>get_solution_angle_rate(i)</code> 与 <code>get_optimize_angle(i)</code>，用 <code>wrap(θ_k − θ_{k−1}) / T</code> 离线核对，两者应一致（差异只在限幅/低通）。</li>
+        <li>对比 enable=true/false：观察舵向电流、轮速余弦削减、底盘横移；预期 enable=true 时舵向跟踪误差显著下降。</li>
+        <li>把云台切到跟随/锁死再自旋：前馈应≈0（v2 的关键回归项）；若出现舵向被拧动，检查 <code>yaw_angular_offset</code> 是否真的恒定。</li>
+        <li>急起转/急停（斜坡 12 rad/s²）：观察前馈是否被限幅（可达 15），速度环不应长时间饱和；若饱和，降低 <code>max_solution_angle_rate</code> 或提高速度环带宽。</li>
+        <li>低速大自旋（接近轮速过零）：确认没有电流尖峰/啸叫；必要时提高 <code>min_limit</code> 并适当降低限幅。</li>
+      </ol>
+    </section>
+
+    <section id="limits">
+      <h2><span class="num">9</span>剩余限制与后续</h2>
+      <ul>
+        <li><b>伺服带宽残差（约 2.5°）：</b>前馈已把"模型误差"消掉，剩下的是速度环跟不上目标角速度的往复变化。可选方案：提高速度环带宽；或在速度环目标上叠加角加速度前馈/相位超前（<code>rate + T<sub>lead</sub>·d(rate)/dt</code>）。超前项会放大差分噪声，默认未启用。</li>
+        <li><b>打滑与侧偏：</b>前馈给的是"无滑移运动学"目标；实际轮胎侧偏、打滑会让轮速方向与速度方向不一致。这需要牵引力控制/状态估计，不是前馈能解决的。</li>
+        <li><b>一采样延迟：</b>差分天然有一拍延迟（1 ms），影响可忽略；但 <code>control_period</code> 不准则会按比例错幅值。</li>
+        <li><b>纯力控：</b>舵向目标不来自速度逆解，前馈按设计清零。若纯力控下也存在坐标系旋转滞后，需要另设基于 <code>target_accel</code> 的前馈策略。</li>
+        <li><b>运动学奇点：</b>轮速过零附近方向病态，限幅只能保护执行器，精度受物理限制；进一步可结合"轮速过零时冻结舵向目标 + 轮向换向"的策略。</li>
+        <li><b>测试入口：</b><code>chasiss_motor_test()</code> 不接前馈（测试用途），修改主控制路径时注意保持两者语义区分。</li>
+      </ul>
+    </section>
+
+    <section id="files">
+      <h2><span class="num">10</span>代码与文档变更</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>文件</th><th>变更</th></tr></thead>
+          <tbody>
+            <tr><td><a href="./wheel_system_solution.h">wheel_system_solution.h</a></td><td>状态字段 <code>solution_angle_rate[4]</code>、getter；差分历史 <code>last_solution_angle[4]</code> / 有效性数组；三个 setter 与默认参数</td></tr>
+            <tr><td><a href="./wheel_system_solution.cpp">wheel_system_solution.cpp</a></td><td>逆解改为解算角差分 + 编码器域 + 限幅 + 低通；零速/锁角/NaN/纯力控分支清零并失效基准；<code>init()</code> 复位历史</td></tr>
+            <tr><td><a href="./steer_wheel.md">steer_wheel.md</a></td><td>公式、参数表、API 表同步；<code>T</code> 说明改为"速度里程计与解算角速度差分"</td></tr>
+            <tr><td><a href="../../APP/chassis/chassis.cpp">chassis.cpp</a></td><td>前馈注入点（上一提交已包含）：<code>tgr_steer_state.speed[i] = pid_out + get_solution_angle_rate(i)</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted small">仿真工程位于 <a href="../../../agent_analyse/harness/steer_ff_sim/README.md"><code>agent_analyse/harness/steer_ff_sim/</code></a>（真实类 + 真实 PID + 一阶执行器模型），不进入固件；文档中的数值均由该仿真产生，运行方式、场景、指标与参数扫描见该目录 README。</p>
+    </section>
+
+    <section id="appendix">
+      <h2><span class="num">11</span>附录</h2>
+      <h3>A. 完整导数</h3>
+      <p>设 <code>v_body = R(−δ)V</code>，则</p>
+      <div class="eq">d(v_body)/dt = −δ̇·ẑ×v_body + R(−δ)·V̇ = δ̇·(vy, −vx) + R(−δ)·V̇</div>
+      <p>轮心速度 <code>v_i = v_body + ω·ẑ×r_i</code>，故</p>
+      <div class="eq">dv_i/dt = δ̇·(vy, −vx) + R(−δ)·V̇ + ω̇·(−y_i, x_i)</div>
+      <p>代入 <code>dθ/dt = (v_x·dv_y/dt − v_y·dv_x/dt)/|v|²</code> 即得第 3 节公式。v1 只保留第一项且令 δ̇ = ω_meas；v2 直接对 θ 差分，无需显式建模这三项。</p>
+
+      <h3>B. 仿真原始数据</h3>
+      <h4>B.1 加速段前馈快照（轮 0，几何域 rad/s）</h4>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th class="num">t (s)</th><th class="num">真实目标角速率</th><th class="num">v1</th><th class="num">v2</th></tr></thead>
+          <tbody>
+            <tr><td class="num">0.002</td><td class="num">−0.01</td><td class="num">−0.03</td><td class="num">0.00</td></tr>
+            <tr><td class="num">0.050</td><td class="num">+4.06</td><td class="num warn-cell">−0.70</td><td class="num">+3.61</td></tr>
+            <tr><td class="num">0.100</td><td class="num">+4.82</td><td class="num warn-cell">−1.50</td><td class="num">+4.65</td></tr>
+            <tr><td class="num">0.150</td><td class="num">+5.86</td><td class="num warn-cell">−2.04</td><td class="num">+5.63</td></tr>
+            <tr><td class="num">0.200</td><td class="num">+7.43</td><td class="num warn-cell">−1.45</td><td class="num">+7.08</td></tr>
+            <tr><td class="num">0.290</td><td class="num">+9.30</td><td class="num">+4.41</td><td class="num">+9.38</td></tr>
+            <tr><td class="num">0.400</td><td class="num">+7.65</td><td class="num">+7.63</td><td class="num">+7.99</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted small">0.29 s 之后 ω 保持 3.5 rad/s，前馈进入稳态往复变化；v1 与 v2 的差距主要出现在 ω 斜坡段。符号约定：几何域 CCW 为正；实车 <code>s = −1</code>，下发到速度环的编码器域数值取其相反数。</p>
+
+      <h4>B.2 仿真指标口径</h4>
+      <ul class="small">
+        <li><b>方向误差：</b>实际世界系速度方向与指令方向（+X）的最大夹角，稳态窗口 0.55–1.45 s；加速/减速窗口另取 0.03–0.50 s / 0.45–0.95 s。</li>
+        <li><b>峰值舵向误差：</b>全过程中 |optimize_angle − 实际编码器角| 的最大值。</li>
+        <li><b>前馈反号占比：</b>加速 ramp 内（0.01–0.30 s，|真实速率| &gt; 1 rad/s）四轮"前馈 × 真实速率 &lt; 0"的样本占比。</li>
+        <li><b>横移：</b>世界系 Y 的累计位移；用于比较同一时长的路径偏离。</li>
+      </ul>
+    </section>
+
+  </main>
+</div>
+
+<footer>
+  <p>Flod_Chassis · 舵轮解算角速度前馈优化说明 · 2026-12-08</p>
+  <p>文档中的仿真数值依赖执行器模型，用于比较不同前馈实现的相对差异；实车请以日志复测为准。</p>
+</footer>
+
+<script>
+(function () {
+  var svg = document.getElementById('ff-chart');
+  if (!svg) { return; }
+
+  var labels = ['0.002', '0.05', '0.10', '0.15', '0.20', '0.29', '0.40'];
+  var series = [
+    { name: 'v1 解析式', color: '#f59e0b', dash: '', values: [-0.03, -0.70, -1.50, -2.04, -1.45, 4.41, 7.63] },
+    { name: 'v2 差分 + 低通', color: '#059669', dash: '', values: [0.00, 3.61, 4.65, 5.63, 7.08, 9.38, 7.99] },
+    { name: '真实目标角速率', color: '#2563eb', dash: '7 5', values: [-0.01, 4.06, 4.82, 5.86, 7.43, 9.30, 7.65] }
+  ];
+
+  var W = 900, H = 380, ml = 66, mr = 26, mt = 26, mb = 56;
+  var iw = W - ml - mr, ih = H - mt - mb;
+  var ymin = -3, ymax = 10.5;
+
+  function X(i) { return ml + iw * i / (labels.length - 1); }
+  function Y(v) { return mt + ih * (ymax - v) / (ymax - ymin); }
+
+  var s = '';
+  s += '<rect x="' + ml + '" y="' + mt + '" width="' + iw + '" height="' + ih + '" fill="#ffffff"/>';
+
+  for (var v = -2; v <= 10; v += 2) {
+    var y = Y(v);
+    s += '<line x1="' + ml + '" y1="' + y + '" x2="' + (ml + iw) + '" y2="' + y + '" stroke="#eef2f7" stroke-width="1"/>';
+    s += '<text x="' + (ml - 12) + '" y="' + (y + 4) + '" text-anchor="end" font-size="12" fill="#94a3b8">' + v + '</text>';
+  }
+
+  var y0 = Y(0);
+  s += '<line x1="' + ml + '" y1="' + y0 + '" x2="' + (ml + iw) + '" y2="' + y0 + '" stroke="#cbd5e1" stroke-width="1.6"/>';
+
+  s += '<line x1="' + ml + '" y1="' + (mt + ih) + '" x2="' + (ml + iw) + '" y2="' + (mt + ih) + '" stroke="#cbd5e1" stroke-width="1.2"/>';
+  s += '<line x1="' + ml + '" y1="' + mt + '" x2="' + ml + '" y2="' + (mt + ih) + '" stroke="#cbd5e1" stroke-width="1.2"/>';
+
+  for (var i = 0; i < labels.length; i++) {
+    s += '<text x="' + X(i) + '" y="' + (mt + ih + 24) + '" text-anchor="middle" font-size="12" fill="#64748b">' + labels[i] + '</text>';
+  }
+  s += '<text x="' + (ml + iw / 2) + '" y="' + (mt + ih + 48) + '" text-anchor="middle" font-size="12.5" fill="#475569">时间 (s)</text>';
+  s += '<text x="18" y="' + (mt + ih / 2) + '" transform="rotate(-90 18 ' + (mt + ih / 2) + ')" text-anchor="middle" font-size="12.5" fill="#475569">角速度 (rad/s)</text>';
+
+  for (var k = 0; k < series.length; k++) {
+    var se = series[k];
+    var pts = [];
+    for (var j = 0; j < se.values.length; j++) { pts.push(X(j) + ',' + Y(se.values[j])); }
+    s += '<polyline fill="none" stroke="' + se.color + '" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"'
+       + (se.dash ? ' stroke-dasharray="' + se.dash + '"' : '') + ' points="' + pts.join(' ') + '"/>';
+    for (var j2 = 0; j2 < se.values.length; j2++) {
+      s += '<circle cx="' + X(j2) + '" cy="' + Y(se.values[j2]) + '" r="3.6" fill="#ffffff" stroke="' + se.color + '" stroke-width="2"/>';
+    }
+  }
+
+  s += '<text x="' + (ml + 8) + '" y="' + (mt + 16) + '" font-size="11.5" fill="#94a3b8">正 = CCW，负 = CW</text>';
+  svg.innerHTML = s;
+})();
+</script>
+</body>
+</html>
