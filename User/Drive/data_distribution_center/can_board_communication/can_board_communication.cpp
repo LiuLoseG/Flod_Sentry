@@ -60,9 +60,9 @@ void can_board_communication_class::init(const FDCAN_HandleTypeDef *hcan, const 
  */
 void can_board_communication_class::can_comm_tx_transformation(void)
 {
-    tx_data.v_x = float_to_int16(chassis_vx, 3.0f, 20000);  // 将float类型转换为int16_t，范围[-3.0, 3.0]映射到[-20000, 20000]
-    tx_data.v_y = float_to_int16(chassis_vy, 3.0f, 20000);  // 将float类型转换为int16_t，范围[-20000, 20000]映射到[-3.0, 3.0]
-    tx_data.v_w = float_to_int16(chassis_vw, 10.0f, 30000); // 将float类型转换为int16_t，范围[-30000, 30000]映射到[-10.0, 10.0]
+    tx_data.vx = float_to_int16(chassis_vx, 3.0f, 20000);  // 将float类型转换为int16_t，范围[-3.0, 3.0]映射到[-20000, 20000]
+    tx_data.vy = float_to_int16(chassis_vy, 3.0f, 20000);  // 将float类型转换为int16_t，范围[-20000, 20000]映射到[-3.0, 3.0]
+    tx_data.vw = float_to_int16(chassis_vw, 10.0f, 30000); // 将float类型转换为int16_t，范围[-30000, 30000]映射到[-10.0, 10.0]
 }
 
 /**
@@ -223,6 +223,9 @@ void can_board_communication_class::rx_unpack(void)
 {
     if(update_flag)
     {
+        // 更新接收标志位，表示有新数据接收
+        flag += 1; 
+
         // 将解析后的数据段转换为实际控制量
         rx_data.control_mode = rx_unpack_buf[0];  // 控制模式
         rx_data.vx = rx_unpack_buf[1] | (rx_unpack_buf[2] << 8);  // 底盘x方向线速度控制量
@@ -235,8 +238,35 @@ void can_board_communication_class::rx_unpack(void)
         vy_control = int16_to_float(rx_unpack_buf[3] | (rx_unpack_buf[4] << 8), 3.0f, 20000);  // 将int16_t类型转换为浮点数，范围[-20000, 20000]映射到[-3.0, 3.0]
         vz_control = int16_to_float(rx_unpack_buf[5] | (rx_unpack_buf[6] << 8), 10.0f, 30000); // 将int16_t类型转换为浮点数，范围[-30000, 30000]映射到[-10.0, 10.0]
         rotation_matrix_yaw_control = int16_to_float(rx_unpack_buf[7] | (rx_unpack_buf[8] << 8), 3.141592f, 32767); // 将int16_t类型转换为浮点数，范围[-30000, 30000]映射到[-10.0, 10.0]
+        rx_time_stamp = HAL_GetTick(); // 记录本次有效帧的接收时刻, 供新鲜度检查
         update_flag = 0; // 清除数据更新标志位
     }
 }
 
+/**
+ * @brief 板间通讯存活检查函数
+ * @note 检查是否有新数据接收，如果没有新数据接收，则认为板间通讯异常，设置控制模式为无力模式，并将控制量置为0。
+ */
+void can_board_communication_class::alive_check(void)
+{
+    // 检查是否有新数据接收
+    if (flag == pre_flag)
+    {
+        // 没有新数据接收，板间通讯异常
+        board_communication_status = Board_Communication_Status_Disable;
+        control_mode = 0;  // 控制模式置为无力模式
+        vx_control = 0.0f;  // 底盘x方向线速度控制量置为0
+        vy_control = 0.0f;  // 底盘y方向线速度控制量置为0
+        vz_control = 0.0f;  // 底盘旋转角速度控制量置为0
+        rotation_matrix_yaw_control = 0.0f;  // 底盘旋转矩阵的偏转角度控制量置为0
+    }
+
+    else
+    {
+        // 有新数据接收，板间通讯正常
+        board_communication_status = Board_Communication_Status_Enable;
+    }
+
+    pre_flag = flag;
+}
 

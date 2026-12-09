@@ -95,7 +95,7 @@ void hi12_gyro::crc16_ccitt(uint16_t *crc, const uint8_t *buf, uint32_t len)
  */
 int8_t hi12_gyro::feed_byte(uint8_t data) volatile
 {
-    /* ---- 搜索 SYNC ---- */
+    // 搜索 SYNC
     if (nbyte == 0) {
         raw_buf[0] = raw_buf[1];
         raw_buf[1] = data;
@@ -105,10 +105,10 @@ int8_t hi12_gyro::feed_byte(uint8_t data) volatile
         return 0;
     }
 
-    /* ---- 接收字节 ---- */
+    // 接收字节
     raw_buf[nbyte++] = data;
 
-    /* ---- 帧头收齐: 提取载荷长度 ---- */
+    // 帧头收齐: 提取载荷长度 
     if (nbyte == CH_HDR_SIZE) {
         payload_len = (int)read_u16((const uint8_t *)&raw_buf[2]);
         if (payload_len > (HIPNUC_MAX_RAW_SIZE - CH_HDR_SIZE)) {
@@ -117,11 +117,11 @@ int8_t hi12_gyro::feed_byte(uint8_t data) volatile
         }
     }
 
-    /* ---- 等待载荷收完 ---- */
+    // 等待载荷收完
     if (nbyte < CH_HDR_SIZE || nbyte < (payload_len + CH_HDR_SIZE))
         return 0;
 
-    /* ---- 帧完整, 复位并解码 ---- */
+    // 帧完整, 复位并解码
     nbyte = 0;
     return decode();
 }

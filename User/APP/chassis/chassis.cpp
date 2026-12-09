@@ -443,7 +443,8 @@ void chassis_whole_remote_control(void)
         chassis.target_robot_speed.vx = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vx_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vx值映射为底盘的x轴速度，并进行限幅和死区处理
         // chassis.target_robot_speed.vy = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vy_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
         chassis.target_robot_speed.vy = basic_math_dead_constrain(0.0f, -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.05f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
-        chassis.target_robot_speed.vw = CHASSIS_MAX_ROTATE_SPEED; // 底盘小陀螺模式下，底盘的目标角速度为3.5rad/s
+        chassis.target_robot_speed.vw = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vz_control(), -CHASSIS_MAX_ROTATE_SPEED, CHASSIS_MAX_ROTATE_SPEED, 0.085f); // 将CAN板间通讯获取的wz值映射为底盘的角速度，并进行限幅和死区处理
+        // chassis.target_robot_speed.vw = CHASSIS_MAX_ROTATE_SPEED; // 底盘小陀螺模式下，底盘的目标角速度为3.5rad/s
     }
 
     else if(chassis.now_mode == Chassis_Free_Mode)    // 底盘自由模式
