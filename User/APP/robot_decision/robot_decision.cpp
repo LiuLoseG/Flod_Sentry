@@ -328,7 +328,7 @@ void robot_data_transmission_update(void)
     robot_decision.can_board_communication.set_control_mode(temp_mode);
     robot_decision.can_board_communication.set_vx_control(temp_vx);
     robot_decision.can_board_communication.set_vy_control(temp_vy);
-    robot_decision.can_board_communication.set_vz_control(0.0f);
+    robot_decision.can_board_communication.set_vz_control(3.5f);
     robot_decision.can_board_communication.set_rotation_matrix_yaw_control(robot_decision.get_gimbal_for_chassis_offset());
 
     robot_decision.mcu_to_pc_aim.transmit_data();

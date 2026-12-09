@@ -224,12 +224,43 @@ void can_board_communication_class::rx_unpack(void)
 {
     if(update_flag)
     {
+        // 更新接收标志位，表示有新数据接收
+        flag += 1;  
+
+        rx_data.vx = rx_unpack_buf[0] | (rx_unpack_buf[1] << 8);
+        rx_data.vy = rx_unpack_buf[2] | (rx_unpack_buf[3] << 8);
+        rx_data.vw = rx_unpack_buf[4] | (rx_unpack_buf[5] << 8);
+
         // 将解析后的数据段转换为实际控制量
         chassis_vx = int16_to_float(rx_unpack_buf[0] | (rx_unpack_buf[1] << 8), 3.0f, 20000);  // 将int16_t类型转换为浮点数，范围[-20000, 20000]映射到[-3.0, 3.0]
         chassis_vy = int16_to_float(rx_unpack_buf[2] | (rx_unpack_buf[3] << 8), 3.0f, 20000);  // 将int16_t类型转换为浮点数，范围[-20000, 20000]映射到[-3.0, 3.0]
         chassis_vw = int16_to_float(rx_unpack_buf[4] | (rx_unpack_buf[5] << 8), 10.0f, 30000); // 将int16_t类型转换为浮点数，范围[-30000, 30000]映射到[-10.0, 10.0]
+        rx_time_stamp = HAL_GetTick(); // 记录本次有效帧的接收时刻, 供新鲜度检查
         update_flag = 0; // 清除数据更新标志位
     }
 }
 
+/**
+ * @brief 板间通讯存活检查函数
+ * @note 检查是否有新数据接收，如果没有新数据接收，则认为板间通讯异常。
+ */
+void can_board_communication_class::alive_check(void)
+{
+    // 检查是否有新数据接收
+    if (flag == pre_flag)
+    {
+        // 没有新数据接收，板间通讯异常
+        board_communication_status = Board_Communication_Status_Disable;
+        chassis_vx = 0.0f;  // 底盘vx方向的速度归零
+        chassis_vy = 0.0f;  // 底盘vy方向的速度归零
+        chassis_vw = 0.0f;  // 底盘旋转角速度归零
+    }
 
+    else
+    {
+        // 有新数据接收，板间通讯正常
+        board_communication_status = Board_Communication_Status_Enable;
+    }
+
+    pre_flag = flag;
+}

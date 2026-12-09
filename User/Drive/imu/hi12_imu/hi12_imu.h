@@ -4,15 +4,15 @@
 #include <string.h>
 
 // HiPNUC 协议常量
-#define CHSYNC1              (0x5A)          /* 帧同步码1 */
-#define CHSYNC2              (0xA5)          /* 帧同步码2 */
-#define CH_HDR_SIZE          (0x06)          /* 帧头: SYNC(2)+LEN(2)+CRC16(2) */
+#define CHSYNC1              (0x5A)          // 帧同步码1
+#define CHSYNC2              (0xA5)          // 帧同步码2
+#define CH_HDR_SIZE          (0x06)          // 帧头: SYNC(2)+LEN(2)+CRC16(2)
 
-#define HIPNUC_ID_HI91       (0x91)          /* IMU数据包 */
-#define HIPNUC_ID_HI81       (0x81)          /* INS数据包 */
-#define HIPNUC_ID_HI83       (0x83)          /* 扩展数据包 */
+#define HIPNUC_ID_HI91       (0x91)          // IMU数据包
+#define HIPNUC_ID_HI81       (0x81)          // INS数据包 
+#define HIPNUC_ID_HI83       (0x83)          // 扩展数据包
 
-#define HIPNUC_MAX_RAW_SIZE  (256)           /* 最大帧长度 */
+#define HIPNUC_MAX_RAW_SIZE  (256)           // 最大帧长度
 
 #ifndef D2R
 #define D2R (0.0174532925199433f)
@@ -173,14 +173,14 @@ public:
     void init(uart_manger_object *uart_manager) volatile;
     void parse_buffer(uint8_t *buf, uint16_t len) volatile;
 
-    /* ---- HI91 IMU数据 (浮点, 直接读取) ---- */
+   // HI91 IMU数据
     inline uint8_t  tag()            volatile { return hi91.tag; }
     inline uint16_t main_status()    volatile { return hi91.main_status; }
     inline int8_t   temp()           volatile { return hi91.temp; }
     inline float    air_pressure()   volatile { return hi91.air_pressure; }
     inline uint32_t system_time()    volatile { return hi91.system_time; }
 
-    /* HI91 加速度原始单位为 g, 此处转换为 m/s² */
+    // HI91 加速度原始单位为 g, 此处转换为 m/s²
     inline float acc_x() volatile { return hi91.acc[0] * GRAVITY; }
     inline float acc_y() volatile { return hi91.acc[1] * GRAVITY; }
     inline float acc_z() volatile { return hi91.acc[2] * GRAVITY; }
@@ -207,7 +207,7 @@ public:
     inline float quat_y() volatile { return hi91.quat[2]; }
     inline float quat_z() volatile { return hi91.quat[3]; }
 
-    /* ---- HI81 INS数据 (自动转换为物理量) ---- */
+    // HI81 INS数据 (自动转换为物理量)
     inline bool valid_hi81() volatile { return hi81.tag == HIPNUC_ID_HI81; }
 
     inline float ins_roll()  volatile { return hi81.roll  * 0.01f; }

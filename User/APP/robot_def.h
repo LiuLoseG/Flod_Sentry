@@ -61,6 +61,12 @@
 #define BIG_YAW_MOTOR_MID_ANGLE -0.542262197f               // 大yaw电机中间位置角度 (单位: rad)
 #define BIG_YAW_ANGLE_INCREMENT_RATION 0.0025f          // 大yaw电机单次角度增量系数 (单位: rad/单位输入)
 
+// 大yaw摩擦前馈
+#define BIG_YAW_TORQUE_LIMIT 2.1f                       // 大yaw总力矩限幅 (单位: N·m), 与速度环 out_max 一致
+#define BIG_YAW_FF_TORQUE_LIMIT 1.2f                    // 前馈力矩限幅 (单位: N·m)
+#define BIG_YAW_CHASSIS_VW_TIMEOUT_MS 20u               // 底盘角速度超时, 超过则前馈归零 (单位: ms)
+#define BIG_YAW_FF_RAMP_MS 50u                          // 前馈增益渐变时间 (单位: ms)
+
 /*----------------------------Big_Pitch-----------------------------*/  
 
 #define BIG_PITCH_MOTOR_FIL_DIF_ANGLE 0.08f    // 大pitch电机角度到位判断阈值 (单位: rad)

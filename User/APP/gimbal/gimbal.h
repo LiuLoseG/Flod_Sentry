@@ -259,12 +259,21 @@ typedef struct
     gimbal_identification_sample_t ident_big_pitch_sample;
     gimbal_identification_output_t ident_big_pitch_output;
 
+    /* 大yaw轴(折叠态航向保持, 与底盘转速耦合): 3 参模型 J/B/Fc, 无重力 */
+    gimbal_identification_t ident_big_yaw;
+    gimbal_identification_config_t ident_big_yaw_config;
+    gimbal_identification_sample_t ident_big_yaw_sample;
+    gimbal_identification_output_t ident_big_yaw_output;
+
 /*------------------------------------前馈补偿量---------------------------------------------*/
     feedforward_tracker_t small_yaw_ff_tracker; // 小yaw前馈参考信号调理器
     feedforward_tracker_t small_pitch_ff_tracker; // 小pitch前馈参考信号调理器
 
     feedforward_output_t small_yaw_ff_out; // 小yaw轴前馈计算输出
     feedforward_output_t pitch_ff_out;     // 小pitch轴前馈计算输出
+    feedforward_output_t big_yaw_ff_out;   // 大yaw轴摩擦前馈计算输出
+
+    float big_yaw_ff_gain;      // 大yaw前馈增益(0~1), 模式切换/展开折叠时渐变, Zero_Force 时归零
 
     float big_pit_gravity_comp;        // 大pitch轴前馈重力补偿量, 单位: N·m
 

@@ -14,6 +14,15 @@
 #include "crc8_crc16.h"
 
 /**
+ * @brief 板间通讯状态枚举
+ */
+typedef enum
+{
+    Board_Communication_Status_Disable = 0,
+    Board_Communication_Status_Enable = 1,
+} board_communication_status_e;
+
+/**
  * @brief 云台发送给底盘的数据结构体
  */
 typedef struct __attribute__((packed))
@@ -35,9 +44,9 @@ typedef struct __attribute__((packed))
  */
 typedef struct
 {
-    int16_t v_x;          // 底盘x方向移动路程(单位: m/s)
-    int16_t v_y;          // 底盘y方向移动路程(单位: m/s)
-    int16_t v_w;          // 底盘旋转偏航角(单位: rad)
+    int16_t vx;          // 底盘x方向移动路程(单位: m/s)
+    int16_t vy;          // 底盘y方向移动路程(单位: m/s)
+    int16_t vw;          // 底盘旋转偏航角(单位: rad)
 } chassis_to_gimbal_data_t;
 
 /**
@@ -50,6 +59,8 @@ public:
     // 初始化函数
     void init(const FDCAN_HandleTypeDef *hcan, const uint16_t &__can_id = 0x16, const uint16_t &__master_id = 0x6, const uint16_t &__transmit_frequency = 1000);
 
+    // 获取板间通讯状态(在线/离线)
+    inline board_communication_status_e get_status() const;
 /*--------------------------------------------------设置板间通讯参数----------------------------------------------------*/
     inline uint16_t get_can_id(void) const;
     inline uint16_t get_master_id(void) const;
@@ -59,6 +70,9 @@ public:
 
     inline uint16_t get_transmit_frequency(void) const;
     inline uint32_t get_time_stamp(void) const;
+
+    inline uint32_t get_rx_time_stamp(void) const;
+    inline bool is_chassis_data_fresh(const uint32_t &__timeout_ms) const;
 
     inline float get_chassis_vx(void) const;
     inline float get_chassis_vy(void) const;
@@ -80,6 +94,9 @@ public:
     inline void set_rotation_matrix_yaw_control(const float &__rotation_matrix_yaw_control);
 
 /*------------------------------------------------------解析函数--------------------------------------------------------*/
+    // can板间通讯，存活检测函数(检查是否有新数据接收)    
+    void alive_check(void);     
+
     // can板间通讯，接收原始数据获取函数(获取原始数据)
     void rx_packet(void);
 
@@ -124,6 +141,17 @@ protected:
     // 发送时间戳
     uint32_t time_stamp = 0; 
 
+    // 最近一次有效接收帧的接收时刻(HAL tick, ms), 用于新鲜度检查
+    volatile uint32_t rx_time_stamp = 0;
+
+    // 当前时刻的接收flag
+    uint32_t flag = 0;
+    // 前一时刻的接收flag
+    uint32_t pre_flag = 0;
+
+    // 板间通讯状态
+    board_communication_status_e board_communication_status = Board_Communication_Status_Disable;  
+
     // 输出量
 
     // 控制模式 (0x00: 底盘无力模式, 0x01: 底盘跟随模式，0x02: 底盘小陀螺模式)
@@ -158,6 +186,9 @@ protected:
     float chassis_vy;     // 底盘y方向移动路程(单位: m/s)
     float chassis_vw;   // 底盘旋转角速度(单位: rad/s)
 
+    // 底盘发送给云台的数据结构体
+    chassis_to_gimbal_data_t rx_data;  
+
     // 读写变量
 
     // 一帧can报文发送缓冲区
@@ -174,6 +205,16 @@ protected:
     void can_comm_rx_reset(void);
     
 };
+
+/**
+ * @brief 获取can板间通讯类的板间通讯状态
+ * @note 检查板间通讯是否正常, 如果没有新数据接收，则认为板间通讯异常。
+ * @retval board_communication_status_e: 板间通讯状态
+ */
+inline board_communication_status_e can_board_communication_class::get_status() const
+{
+    return board_communication_status;
+}
 
 /**
  * @brief 获取can板间通讯类的CAN ID
@@ -227,6 +268,30 @@ inline uint16_t can_board_communication_class::get_transmit_frequency(void) cons
 inline uint32_t can_board_communication_class::get_time_stamp(void) const
 {
     return time_stamp;
+}
+
+/**
+ * @brief 获取最近一次有效接收帧的时刻
+ * @retval uint32_t: HAL tick(ms), 0 表示从未收到
+ */
+inline uint32_t can_board_communication_class::get_rx_time_stamp(void) const
+{
+    return rx_time_stamp;
+}
+
+/**
+ * @brief 判断底盘数据是否新鲜
+ * @param __timeout_ms 超时阈值(ms)
+ * @retval true: 在阈值内收到过有效帧
+ */
+inline bool can_board_communication_class::is_chassis_data_fresh(const uint32_t &__timeout_ms) const
+{
+    if (rx_time_stamp == 0u)
+    {
+        return false;
+    }
+
+    return (uint32_t)(HAL_GetTick() - rx_time_stamp) <= __timeout_ms;
 }
 
 /**
