@@ -87,7 +87,7 @@ static void chassis_wheel_3_motor_rx_client(const volatile FDCAN_RxFrame_TypeDef
 void chassis_init(void)
 {
     // 1. 初始化绑定观测对象
-    chassis.crsf = &crsf;
+    chassis.crsf = &crsf_radio;
     chassis.imu_data = &imu_frame;
     chassis.decision = &robot_decision;
     // chassis.power = &power_data; // 功率计对象指针

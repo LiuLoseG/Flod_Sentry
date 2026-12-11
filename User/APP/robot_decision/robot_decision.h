@@ -128,7 +128,7 @@ class robot_decision_class
 public:
 
     // 遥控器对象指针(观测)
-    crsf_class *crsf; 
+    crsf_tbd_class *crsf;
     // IMU对象指针(观测)
     volatile hi12_gyro *hi12_imu;                   
 

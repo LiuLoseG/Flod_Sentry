@@ -20,7 +20,7 @@ typedef enum
 
 typedef struct
 {
-    crsf_class *crsf; // 遥控器对象指针
+    crsf_radio_class *crsf; // 遥控器对象指针
 
     steer_mode_e steer_mode = Steer_Lock_Mode; // 舵轮模式
 

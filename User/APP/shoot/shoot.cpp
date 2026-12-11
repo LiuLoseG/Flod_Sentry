@@ -54,7 +54,7 @@ static void shoot_trigger_motor_rx_client(const volatile FDCAN_RxFrame_TypeDef *
 void shoot_init(void)
 {
     // 绑定遥控器对象
-    shoot.crsf = &crsf;
+    shoot.crsf = &crsf_tbd;
     shoot.source = &shoot_decision_source;
     shoot.decision = &robot_decision;
 

@@ -61,7 +61,7 @@ typedef enum
 typedef struct
 {
     // 遥控器对象指针
-    crsf_class *crsf; 
+    crsf_radio_class *crsf; 
     
     // 功率计对象指针
     // volatile power_data_t *power; 

@@ -27,7 +27,7 @@ void steer_wheel_init(void)
         steer_wheel.ref_status.wheel_speed[i] = 0.0f;
     }
 
-    steer_wheel.crsf = &crsf; // 将遥控器对象指针赋值
+    steer_wheel.crsf = &crsf_radio; // 将遥控器对象指针赋值
 
     for (int i = 0; i < 3; i++)
     {

@@ -40,7 +40,7 @@ robot_decision_class robot_decision;
 void robot_decision_init(void)
 {
     // 绑定遥控器对象指针
-    robot_decision.crsf = &crsf;
+    robot_decision.crsf = &crsf_tbd;
     robot_decision.hi12_imu = &hi12_data;
 
     // 绑定各状态机的决策对象指针
@@ -158,7 +158,7 @@ void robot_fire_fsm_class::fsm_calculate_callback()
     {
         case Robot_Fsm_Fire_Status_Stop:     // 停止状态
         {
-            if (decision->crsf->get_left_nlock() == CRSF_SWITCH_FREE_PRESS)
+            if (decision->crsf->get_right_nlock() == CRSF_SWITCH_FREE_PRESS)
             {
                 now_fire_status = Robot_Fsm_Fire_Status_Press;  // 停机状态---> 进入按下状态
                 // 停机状态---> 进入按下状态
@@ -170,7 +170,7 @@ void robot_fire_fsm_class::fsm_calculate_callback()
 
         case Robot_Fsm_Fire_Status_Free:     // 空闲状态
         {
-            if (decision->crsf->get_left_nlock() == CRSF_SWITCH_FREE_PRESS)
+            if (decision->crsf->get_right_nlock() == CRSF_SWITCH_FREE_PRESS)
             {
                 now_fire_status = Robot_Fsm_Fire_Status_Press;  // 空闲状态---> 进入按下状态
                 // 空闲状态---> 进入按下状态
@@ -182,7 +182,7 @@ void robot_fire_fsm_class::fsm_calculate_callback()
 
         case Robot_Fsm_Fire_Status_Press:     // 按下状态
         {
-            if (decision->crsf->get_left_nlock() == CRSF_SWITCH_PRESS_FREE)
+            if (decision->crsf->get_right_nlock() == CRSF_SWITCH_PRESS_FREE)
             {
                 now_fire_status = Robot_Fsm_Fire_Status_Single;  // 按下状态---> 进入单击状态
                 // 按下->松开，单击状态
@@ -211,7 +211,7 @@ void robot_fire_fsm_class::fsm_calculate_callback()
         {
             now_fire_status = Robot_Fsm_Fire_Status_Repeat;  // 连发状态
 
-            if (decision->crsf->get_left_nlock() == CRSF_SWITCH_PRESS_FREE)
+            if (decision->crsf->get_right_nlock() == CRSF_SWITCH_PRESS_FREE)
             {
                 now_fire_status = Robot_Fsm_Fire_Status_Free;  // 连发状态结束，进入空闲状态
                 // 连发状态结束，进入空闲状态
@@ -309,7 +309,7 @@ void robot_data_transmission_update(void)
 
     temp_vx = robot_decision.crsf->get_right_x() * CHASSIS_MAX_MOVE_SPEED;  // 前进/后退速度
     temp_vy = robot_decision.crsf->get_right_y() * CHASSIS_MAX_MOVE_SPEED;  // 左移/右移速度
-    temp_vz = robot_decision.crsf->get_wheel() * CHASSIS_MAX_ROTATE_SPEED;  // 旋转速度
+    temp_vz = robot_decision.crsf->get_left_wheel() * CHASSIS_MAX_ROTATE_SPEED;  // 旋转速度
 
     // 云台偏航角度
     if (gimbal_decision_source.small_yaw_angle == 0.0f || gimbal_decision_source.big_yaw_angle == 0.0f)

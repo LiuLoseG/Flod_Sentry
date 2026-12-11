@@ -10,7 +10,7 @@
 #define CRSF_REMOTE_CONTROL_MIN 191     // CRSF遥控器数据通道机械最小值
 #define CRSF_REMOTE_CONTROL_MID 992     // CRSF遥控器数据通道机械中值
 #define CRSF_REMOTE_CONTROL_MAX 1792    // CRSF遥控器数据通道机械最大值
-#define CRSF_REMOTE_CONTROL_KEY 997    // CRSF遥控器数据通道机械中值
+#define CRSF_REMOTE_CONTROL_KEY 997     // CRSF遥控器数据通道机械中值
 
 // 字节序反转：16位，返回uint16_t消除窄化警告
 #define __REV16(x) ((uint16_t)__builtin_bswap16(x))

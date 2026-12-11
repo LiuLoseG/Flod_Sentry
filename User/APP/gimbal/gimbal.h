@@ -216,7 +216,7 @@ typedef struct
 {
 
 /*-------------------------------------总观测指针--------------------------------------------*/    
-    crsf_class *crsf;                   // 遥控器对象指针
+    crsf_tbd_class *crsf;       // 遥控器对象指针
     volatile imu_data_resolve_t *imu_data; // IMU数据对象指针 (volatile: 中断中更新)
     volatile hi12_gyro *hi12_imu;       // 陀螺仪对象指针 (volatile: 中断中更新)  
     gimbal_decision_source_t *source;   // 云台控制用于决策的源数据

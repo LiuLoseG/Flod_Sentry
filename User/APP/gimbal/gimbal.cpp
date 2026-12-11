@@ -453,7 +453,7 @@ void gimbal_init(void)
     // 绑定外部对象指针
     gimbal.imu_data = &imu_frame;
     gimbal.hi12_imu = &hi12_data;
-    gimbal.crsf = &crsf;
+    gimbal.crsf = &crsf_tbd;
     gimbal.source = &gimbal_decision_source;  
     gimbal.decision = &robot_decision; 
 
@@ -617,7 +617,7 @@ void gimbal_update_mode(void)
         }
     }
 
-    if(gimbal.crsf->get_left_lock() == CRSF_SWITCH_FREE)
+    if(gimbal.crsf->get_left_switch() == CRSF_SWITCH_FREE)
     {
         gimbal.target_val.big_pitch_status = Gimbal_Big_Pitch_Up;
     }
@@ -938,7 +938,8 @@ void gimbal_control_decision(void)
                 }
 
                 float yaw_angle_increment = basic_math_dead_constrain(gimbal.crsf->get_left_y(), -1.0f, 1.0f, 0.065f) * SMALL_YAW_ANGLE_INCREMENT_RATION;
-                float pitch_angle_increment = basic_math_dead_constrain(gimbal.crsf->get_left_x(), -1.0f, 1.0f, 0.065f) * SMALL_PITCH_ANGLE_INCREMENT_RATION;
+                // float pitch_angle_increment = basic_math_dead_constrain(gimbal.crsf->get_left_x(), -1.0f, 1.0f, 0.065f) * SMALL_PITCH_ANGLE_INCREMENT_RATION;
+                float pitch_control_angle = basic_math_dead_constrain(gimbal.crsf->get_left_x() * SMALL_PITCH_MAX_OFFSET, SMALL_PITCH_MIN_OFFSET, SMALL_PITCH_MAX_OFFSET, 0.01f);
 
                 gimbal.ffd_filter.big_yaw_omega.set_now_input(yaw_angle_increment * 800.0f);
                 gimbal.ffd_filter.big_yaw_omega.low_calculate_callback();
@@ -954,7 +955,11 @@ void gimbal_control_decision(void)
 
                 // 小pitch
                 {
-                    gimbal.target_val.small_pitch_angle = basic_math_constrain(gimbal.target_val.small_pitch_angle + pitch_angle_increment, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MIN_OFFSET, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MAX_OFFSET);
+                    // gimbal.target_val.small_pitch_angle = basic_math_constrain(gimbal.target_val.small_pitch_angle + pitch_angle_increment, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MIN_OFFSET, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MAX_OFFSET);
+                    if(gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Up)
+                    {
+                        gimbal.target_val.small_pitch_angle = basic_math_constrain(pitch_control_angle, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MIN_OFFSET, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MAX_OFFSET);
+                    }
                 }
 
                 // 大yaw
@@ -1155,7 +1160,11 @@ void gimbal_control_decision(void)
 
                         // 小yaw、小pitch跟随目标
                         gimbal.target_val.gimbal_yaw_angle = basic_math_loop_constrain(gimbal.input_fil_val.yaw_angle, -PI, PI);
-                        gimbal.target_val.small_pitch_angle = basic_math_constrain(gimbal.input_fil_val.pitch_angle, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MIN_OFFSET, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MAX_OFFSET);
+                        
+                        if(gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Up)
+                        {
+                            gimbal.target_val.small_pitch_angle = basic_math_constrain(gimbal.input_fil_val.pitch_angle, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MIN_OFFSET, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MAX_OFFSET);
+                        }
 
                         float delta = basic_math_loop_constrain(gimbal.target_val.gimbal_yaw_angle - gimbal.now_val.gimbal_yaw_angle, -PI, PI);
                         gimbal.target_val.small_yaw_angle = basic_math_constrain(gimbal.now_val.small_yaw_angle + delta, SMALL_YAW_MIN_OFFSET, SMALL_YAW_MAX_OFFSET);

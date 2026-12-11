@@ -99,7 +99,7 @@ typedef struct
 {
 
 /*--------------------------外部观测对象绑定--------------------------------*/
-    crsf_class *crsf; // 遥控器对象指针(观测)
+    crsf_tbd_class *crsf; // 遥控器对象指针(观测)
     shoot_decision_source_t *source; // 用于决策的源数据(修改)
     robot_decision_class *decision; // 机器人决策对象指针(观测)
     

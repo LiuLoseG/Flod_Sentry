@@ -10,6 +10,7 @@
 #include "pc_communication.h"
 #include <cstring>
 
+/*----------------------------------------自瞄通讯----------------------------------------*/
 /**
  * @brief 初始化MCU到PC的视觉数据传输类
  * @param __cmd_id 
@@ -174,5 +175,162 @@ void pc_to_mcu_vision_class::data_unpack(const uint8_t *sof_address)
         now_pitch_angle = rx_data.target_pitch_angle;
         now_ff_pitch_w = rx_data.feedforward_pitch_omega;
         now_ff_pitch_a = rx_data.feedforward_pitch_accelerate;
+    }
+}
+
+/*----------------------------------------导航通讯----------------------------------------*/
+
+/**
+ * @brief 初始化MCU到PC的导航数据传输类
+ * @param __cmd_id 
+ * @param __data_len 
+ * @param __transmit_frequency 
+ */
+void mcu_to_pc_navigation_class::init(const uint8_t &__cmd_id, const uint8_t &__data_len, const uint16_t &__transmit_frequency)
+{
+    // 初始化数据ID、数据长度和发送频率
+    cmd_id = __cmd_id;
+    data_len = __data_len;
+    transmit_frequency = __transmit_frequency;
+
+    // 发送数据清零
+    chassis_vx = 0.0f;
+    chassis_vy = 0.0f;
+    chassis_vw = 0.0f;
+    chassis_state = 0;
+    time_stamp = 0;
+}
+
+/**
+ * @brief 更新底盘轮速里程计数据
+ * @param __chassis_vx (m/s)
+ * @param __chassis_vy (m/s)
+ * @param __chassis_vw (rad/s)
+ */
+void mcu_to_pc_navigation_class::chassis_odometry_data_update(const float &__chassis_vx, const float &__chassis_vy, const float &__chassis_vw)
+{
+    // 更新底盘轮速里程计数据
+    chassis_vx = __chassis_vx;
+    chassis_vy = __chassis_vy;
+    chassis_vw = __chassis_vw;
+}
+
+/**
+ * @brief 传输数据给PC端
+ * @note 该函数需要在主循环中以固定频率调用, 以保证数据传输的实时性
+ * @note 帧格式: | SOF(0x5A) | LEN | CMD_ID(小端2B) | CRC8(帧头) | DATA | CRC16(整包) |
+ */
+void mcu_to_pc_navigation_class::transmit_data(void)
+{
+
+    // 频率控制(限制发送速率)
+    if ((transmit_frequency == 0) || ((HAL_GetTick() - time_stamp) < (1000 / transmit_frequency)))
+    {
+        return;
+    }
+    
+    // 更新时间戳
+    time_stamp = HAL_GetTick();
+
+    // 帧缓冲区: 帧头5字节 + 数据段13字节 + CRC16 2字节
+    uint8_t tx_buf[5u + data_len + 2u];
+    uint8_t offset = 0;
+
+    // 1. 帧头: SOF + LEN + CMD_ID(小端) + CRC8(帧头校验)
+    tx_buf[offset++] = Sof_Header;                              // 帧头 0x5A
+    tx_buf[offset++] = data_len;                                // 数据长度
+    tx_buf[offset++] = (uint8_t)(cmd_id & 0xFF);                // cmd_id 低字节
+    tx_buf[offset++] = (uint8_t)((cmd_id >> 8) & 0xFF);         // cmd_id 高字节
+    append_crc8_check_sum(tx_buf, offset + 1u);                 // 帧头CRC8: 覆盖SOF+LEN+CMD_ID, 写入第5字节
+    offset++;                                                   // 跳过CRC8字节
+
+    // 2. 数据段: 底盘轮速里程计速度
+    memcpy(&tx_buf[offset], &chassis_vx, sizeof(chassis_vx));   offset += sizeof(chassis_vx);
+    memcpy(&tx_buf[offset], &chassis_vy, sizeof(chassis_vy));   offset += sizeof(chassis_vy);
+    memcpy(&tx_buf[offset], &chassis_vw, sizeof(chassis_vw));   offset += sizeof(chassis_vw);
+    // 底盘状态
+    memcpy(&tx_buf[offset], &chassis_state, sizeof(chassis_state)); offset += sizeof(chassis_state);
+
+    // 3. 整包CRC16(覆盖帧头+数据段)
+    append_crc16_check_sum(tx_buf, offset + 2u);
+    offset += 2u;
+
+    // 4. 通过USB发送
+    bsp_usb_transmit(tx_buf, offset);
+}
+
+/**
+ * @brief 初始化PC到MCU的导航数据传输类
+ * @param __cmd_id 
+ * @param __data_len 
+ */
+void pc_to_mcu_navigation_class::init(const uint8_t &__cmd_id, const uint8_t &__data_len)
+{
+    // 初始化数据ID、数据长度
+    cmd_id = __cmd_id;
+    data_len = __data_len;
+
+    // 解包数据清零
+    memset(&rx_data, 0, sizeof(auto_move_data_t));
+
+    now_target_vx = 0.0f;
+    now_target_vy = 0.0f;
+    now_target_vw = 0.0f;
+    now_target_big_yaw = 0.0f;
+
+    flag = 0;
+    pre_flag = 0;
+    communication_state = PC_Connection_Status_Disable;
+}
+
+/**
+ * @brief PC导航数据存活检测
+ * @note 掉线时清除底盘速度指令, 避免底盘按旧指令继续运动
+ * @note 大yaw角度目标保持掉线前的值, 由上层根据连接状态决定是否使用
+ */
+void pc_to_mcu_navigation_class::alive_check()
+{
+    // 检查接收数据的有效性
+    if (flag == pre_flag)
+    {
+        communication_state = PC_Connection_Status_Disable;
+        rx_data.chassis_control_method = Chassis_Control_Method_No_Force;
+        now_target_vx = 0.0f;
+        now_target_vy = 0.0f;
+        now_target_vw = 0.0f;
+    }
+
+    else
+    {
+        communication_state = PC_Connection_Status_Enable;
+    }
+    pre_flag = flag;
+}
+
+/**
+ * @brief 导航数据协议解包
+ * @param payload_address 数据段起始地址(帧头之后)
+ */
+void pc_to_mcu_navigation_class::data_unpack(const uint8_t *payload_address)
+{
+
+    if (payload_address == nullptr)
+    {
+        return;
+    }
+
+    flag += 1;
+
+    // 按协议数据长度解包, 长度异常时只取实际长度, 其余字段置零
+    memset(&rx_data, 0, sizeof(auto_move_data_t));
+    memcpy(&rx_data, payload_address, (data_len < sizeof(auto_move_data_t)) ? data_len : sizeof(auto_move_data_t));
+
+    // 无力模式下不更新控制目标
+    if (rx_data.chassis_control_method != Chassis_Control_Method_No_Force)
+    {
+        now_target_vx = rx_data.control_vx;
+        now_target_vy = rx_data.control_vy;
+        now_target_vw = rx_data.control_vw;
+        now_target_big_yaw = rx_data.control_big_yaw;
     }
 }
