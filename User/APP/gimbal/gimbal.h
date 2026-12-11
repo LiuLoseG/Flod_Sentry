@@ -29,6 +29,18 @@
 #include "feedforward.h"
 #include "gimbal_identification.h"
 
+// 选择是否开启小云台跟踪规划
+#ifndef SMALL_GIMBAL_TRACK_PLAN
+#define SMALL_GIMBAL_TRACK_PLAN 0   // 0: 关闭小云台跟踪规划，1: 开启小云台跟踪规划
+#endif
+
+#ifndef GIMBAL_IDENTIFICATION_ENABLE
+#define GIMBAL_IDENTIFICATION_ENABLE 0   // 0: 关闭系统辨识，1: 开启系统辨识
+#endif
+
+// 大pitch下降时小轴回中目标的单周期最大变化量，避免目标角度突变造成冲击。
+#define GIMBAL_SMALL_PITCH_RETURN_STEP_RAD 0.0051f
+
 /**
  * @brief 云台模式枚举
  */
@@ -118,6 +130,13 @@ typedef struct
 
 } gimbal_motor_feedforward_t;
 
+typedef struct
+{
+    float small_yaw_omega;          // 小yaw电机角速度前馈
+    float small_pitch_omega;        // 小pitch电机角速度前馈
+    float big_yaw_chassis_omega;    // 大yaw与底盘关节角速度前馈
+} gimbal_joint_dynamics_feedforward_t;
+
 /**
  * @brief 云台自瞄低通滤波器结构体
  */
@@ -131,7 +150,20 @@ typedef struct
 
     low_pass_filter_class yaw_torque;
     low_pass_filter_class pitch_torque;
-} gimbal_low_pass_filter_t;
+} gimbal_pc_filter_t;
+
+/**
+ * @brief 云台前馈低通滤波器结构体
+ */
+typedef struct
+{
+    // 底盘角速度补偿前馈低通滤波器(大yaw的底盘转动角度补偿量)
+    low_pass_filter_class chassis_angular;
+    // 小yaw轴前馈角速度低通滤波器(大yaw转动力矩补偿量)
+    low_pass_filter_class small_yaw_omega;
+    // 大yaw轴前馈角速度低通滤波器(手动模式下展开状态的大yaw转动角速度补偿量)
+    low_pass_filter_class big_yaw_omega;
+} gimbal_ffd_filter_t;
 
 /**
  * @brief 观测原始数据低通滤波器
@@ -231,9 +263,11 @@ typedef struct
 
 /*------------------------------------控制器低通滤波器---------------------------------------------*/
     // 云台自瞄低通滤波器对象
-    gimbal_low_pass_filter_t pc_filter;  
-    // 底盘角速度补偿前馈低通滤波器对象
-    low_pass_filter_class chassis_angular_filter;
+    gimbal_pc_filter_t pc_filter;  
+
+    // 云台前馈量低通滤波器对象
+    gimbal_ffd_filter_t ffd_filter;  
+
     // 大pitch目标值低通滤波器(限制角度变化量)
     low_pass_filter_class big_pit_ang_fil;
 
@@ -241,6 +275,9 @@ typedef struct
 
 /*------------------------------------系统前馈控制量---------------------------------------------*/
     Feedforward_t small_pitch_ffd; // 小pitch轴前馈控制量
+
+    // 云台关节动力学前馈量
+    gimbal_joint_dynamics_feedforward_t joint_dynamics_ffd;
 
 /*------------------------------------重力/摩擦力+系统辨识参数----------------------------------------*/
     gimbal_identification_t ident_small_yaw;
@@ -266,9 +303,10 @@ typedef struct
     gimbal_identification_output_t ident_big_yaw_output;
 
 /*------------------------------------前馈补偿量---------------------------------------------*/
-    feedforward_tracker_t small_yaw_ff_tracker; // 小yaw前馈参考信号调理器
-    feedforward_tracker_t small_pitch_ff_tracker; // 小pitch前馈参考信号调理器
-
+#if SMALL_GIMBAL_TRACK_PLAN
+    feedforward_tracker_t small_yaw_ff_tracker;     // 小yaw前馈参考信号调理器
+    feedforward_tracker_t small_pitch_ff_tracker;   // 小pitch前馈参考信号调理器
+#endif
     feedforward_output_t small_yaw_ff_out; // 小yaw轴前馈计算输出
     feedforward_output_t pitch_ff_out;     // 小pitch轴前馈计算输出
     feedforward_output_t big_yaw_ff_out;   // 大yaw轴摩擦前馈计算输出

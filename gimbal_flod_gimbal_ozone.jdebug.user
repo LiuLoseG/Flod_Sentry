@@ -1,24 +1,38 @@
 
 
+GraphedExpression="((gimbal).target_val).small_yaw_angle", Color=#e56a6f
+GraphedExpression="((gimbal).now_val).small_yaw_angle", Color=#35792b
+GraphedExpression="((gimbal).now_val).big_yaw_angle", Color=#769dda, Show=0
+GraphedExpression="((gimbal).now_val).big_yaw_omega", Color=#b14f0d, Show=0
+GraphedExpression="((gimbal).ffd_fil_val).small_yaw_omega", Color=#000000, Show=0
+GraphedExpression="((gimbal).small_yaw_ff_out).total_nm", Color=#ab7b05, Show=0
+GraphedExpression="(((gimbal).small_yaw_motor).rx_data).now_torque", Color=#7fd3b7, Show=0
+GraphedExpression="((gimbal).now_val).small_yaw_omega", Color=#50328f, Show=0
+GraphedExpression="((gimbal).target_val).small_yaw_omega", Color=#c587a5, Show=0
+GraphedExpression="(((gimbal).rc_small_yaw_pid).speed).pre_target", Color=#aa0000, Show=0
+GraphedExpression="((gimbal).target_val).gimbal_yaw_angle", Color=#aa1d24
+GraphedExpression="((gimbal).now_val).gimbal_yaw_angle", Color=#86d27e
 OpenDocument="main.c", FilePath="E:/use/Flod_Sentry/Flod_Sentry/Core/Src/main.c", Line=65
+OpenDocument="Ozone_DataSampling_261210.csv", FilePath="C:/Users/35928/Desktop/Ozone_DataSampling_261210.csv", Line=0
 OpenDocument="crsf.cpp", FilePath="E:/use/Flod_Sentry/Flod_Sentry/User/Drive/remote_control/crsf/crsf.cpp", Line=0
-OpenDocument="gimbal.cpp", FilePath="E:/use/Flod_Sentry/Flod_Sentry/User/APP/gimbal/gimbal.cpp", Line=18
+OpenDocument="gimbal.cpp", FilePath="E:/use/Flod_Sentry/Flod_Sentry/User/APP/gimbal/gimbal.cpp", Line=814
 OpenDocument="imu_temp_ctrl.cpp", FilePath="E:/use/Flod_Sentry/Flod_Sentry/User/APP/imu_temp_ctrl/imu_temp_ctrl.cpp", Line=150
 OpenToolbar="Debug", Floating=0, x=0, y=0
-OpenWindow="Disassembly", DockArea=RIGHT, x=0, y=0, w=1212, h=1005, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
-OpenWindow="Watched Data 1", DockArea=LEFT, x=0, y=0, w=970, h=888, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
-OpenWindow="Code Profile", DockArea=LEFT, x=0, y=1, w=970, h=638, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, GroupByFiles=0, SortRespectsFilters=0, ParentRelativeLoad=0
-OpenWindow="Data Sampling", DockArea=RIGHT, x=0, y=1, w=1212, h=484, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, VisibleTab=0, UniformSampleSpacing=0
-OpenWindow="Timeline", DockArea=RIGHT, x=0, y=0, w=1212, h=1005, TabPos=0, TopOfStack=1, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=1, DataPaneShown=1, PowerPaneShown=0, CodePaneShown=0, PinCursor="Cursor Movable", TimePerDiv="500 ms / Div", TimeStampFormat="Time", DataGraphDrawAsPoints=0, DataGraphLegendShown=1, DataGraphUniformSampleSpacing=0, DataGraphLegendPosition="863;744", DataGraphShowNamesAtCursor=0, PowerGraphDrawAsPoints=0, PowerGraphLegendShown=0, PowerGraphAvgFilterTime=Off, PowerGraphAvgFilterLen=Off, PowerGraphUniformSampleSpacing=0, PowerGraphLegendPosition="859;-133", CodeGraphLegendShown=0, CodeGraphLegendPosition="892;0"
+OpenWindow="Disassembly", DockArea=RIGHT, x=0, y=0, w=1637, h=1011, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
+OpenWindow="Watched Data 1", DockArea=LEFT, x=0, y=0, w=705, h=904, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
+OpenWindow="Code Profile", DockArea=LEFT, x=0, y=1, w=705, h=670, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, GroupByFiles=0, SortRespectsFilters=0, ParentRelativeLoad=0
+OpenWindow="Data Sampling", DockArea=RIGHT, x=0, y=1, w=1637, h=526, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, VisibleTab=1, UniformSampleSpacing=0
+OpenWindow="Timeline", DockArea=RIGHT, x=0, y=0, w=1637, h=1011, TabPos=0, TopOfStack=1, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=1, DataPaneShown=1, PowerPaneShown=0, CodePaneShown=0, PinCursor="Cursor Movable", TimePerDiv="500 ms / Div", TimeStampFormat="Time", DataGraphDrawAsPoints=0, DataGraphLegendShown=1, DataGraphUniformSampleSpacing=0, DataGraphLegendPosition="787;84", DataGraphShowNamesAtCursor=0, PowerGraphDrawAsPoints=0, PowerGraphLegendShown=0, PowerGraphAvgFilterTime=Off, PowerGraphAvgFilterLen=Off, PowerGraphUniformSampleSpacing=0, PowerGraphLegendPosition="859;-133", CodeGraphLegendShown=0, CodeGraphLegendPosition="892;0"
 SmartViewPlugin="", Page="", Toolbar="Hidden", Window="SmartView 1"
 TableHeader="Code Profile", SortCol="File / Function", SortOrder="ASCENDING", VisibleCols=["File / Function";"Source Coverage";"Inst. Coverage";"Run Count";"Fetch Count";"Load"], ColWidths=[2344;219;230;148;172;152]
-TableHeader="Data Sampling Table", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time"], ColWidths=[100;100]
-TableHeader="Data Sampling Setup", SortCol="Expression", SortOrder="ASCENDING", VisibleCols=["Expression";"Type";"Value";"Min";"Max";"Average";"# Changes";"Min. Change";"Max. Change"], ColWidths=[664;103;117;100;100;143;171;200;199]
+TableHeader="Data Sampling Setup", SortCol="Expression", SortOrder="ASCENDING", VisibleCols=["Expression";"Type";"Value";"Min";"Max";"Average";"# Changes";"Min. Change";"Max. Change"], ColWidths=[625;103;254;206;190;238;171;222;206]
+TableHeader="Data Sampling Table", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time";" ((gimbal).target_val).small_yaw_angle";" ((gimbal).now_val).small_yaw_angle";" ((gimbal).now_val).big_yaw_angle";" ((gimbal).now_val).big_yaw_omega";" ((gimbal).ffd_fil_val).small_yaw_omega";" ((gimbal).small_yaw_ff_out).total_nm";" (((gimbal).small_yaw_motor).rx_data).now_torque";" ((gimbal).now_val).small_yaw_omega";" ((gimbal).target_val).small_yaw_omega";" (((gimbal).rc_small_yaw_pid).speed).pre_target";" ((gimbal).target_val).gimbal_yaw_angle";" ((gimbal).now_val).gimbal_yaw_angle"], ColWidths=[100;100;100;100;100;100;100;100;100;100;100;100;100;337]
 TableHeader="Power Sampling", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time";"Ch 0"], ColWidths=[100;100;100]
 TableHeader="Task List", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Name";"Run Count";"Priority";"Status";"Timeout";"Stack Info";"ID";"Mutex Count";"Notified Value";"Notify State"], ColWidths=[110;110;110;110;110;110;110;110;110;110]
-TableHeader="Watched Data 1", SortCol="Expression", SortOrder="ASCENDING", VisibleCols=["Expression";"Value";"Location";"Refresh";"Access"], ColWidths=[407;301;116;146;103]
+TableHeader="Watched Data 1", SortCol="Expression", SortOrder="ASCENDING", VisibleCols=["Expression";"Value";"Location";"Refresh";"Access"], ColWidths=[407;301;116;146;158]
 TableHeader="RegisterSelectionDialog", SortCol="None", SortOrder="ASCENDING", VisibleCols=[], ColWidths=[]
 TableHeader="TargetExceptionDialog", SortCol="Name", SortOrder="ASCENDING", VisibleCols=["Name";"Value";"Address";"Description"], ColWidths=[200;243;100;570]
 WatchedExpression="gimbal", RefreshRate=5, Window=Watched Data 1
 WatchedExpression="calib_sum", RefreshRate=5, Window=Watched Data 1
 WatchedExpression="imu_frame", RefreshRate=5, Window=Watched Data 1
+WatchedExpression="yaw_increment_value", Window=Watched Data 1

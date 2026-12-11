@@ -111,6 +111,12 @@ void feedforward_tracker_reset(feedforward_tracker_t *tracker);
 void feedforward_tracker_update(feedforward_tracker_t *tracker, const float &target_rate_rad_s, const float &target_accel_rad_s2, const float &dt_s);
 
 /**
+ * @brief 清零前馈输出
+ * @param output 前馈输出结构体指针
+ */
+void feedforward_output_reset(feedforward_output_t *output);
+
+/**
  * @brief 计算单轴力矩前馈
  * @param param            前馈参数
  * @param angle_rad        实测关节角(重力项的相位)

@@ -1,0 +1,1632 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>大yaw分担（粗精双级）— 实现流程与物理数学原理</title>
+<style>
+  :root{
+    --bg:#0f1419; --panel:#171e26; --panel2:#1d2733; --line:#2c3a4a;
+    --txt:#d9e2ec; --dim:#8fa3b8; --accent:#4cc2ff; --accent2:#7ee081;
+    --warn:#ffb454; --red:#ff6b6b; --purple:#b48cff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+       font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;line-height:1.65}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 22px 80px}
+  h1{font-size:24px;margin:0 0 6px;color:#fff}
+  h2{font-size:18px;margin:38px 0 12px;padding-left:10px;border-left:4px solid var(--accent);color:#fff}
+  h3{font-size:15px;margin:22px 0 8px;color:var(--accent)}
+  p{color:var(--txt);margin:8px 0}
+  .sub{color:var(--dim);font-size:13px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:14px 0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:900px){.grid2{grid-template-columns:1fr}}
+  svg{display:block;width:100%;height:auto;background:transparent}
+  code,.mono{font-family:Consolas,"Cascadia Code",monospace;font-size:13px;color:#ffd479}
+  .formula{background:#101820;border:1px solid var(--line);border-radius:8px;padding:12px 14px;
+           font-family:Consolas,monospace;font-size:14px;color:#e8f4ff;overflow-x:auto;margin:10px 0}
+  .formula .hl{color:var(--accent)}
+  .formula .hl2{color:var(--accent2)}
+  .formula .dim{color:var(--dim)}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13.5px}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  .wrap code{overflow-wrap:anywhere;word-break:normal}
+  th{background:var(--panel2);color:#fff;font-weight:600}
+  tr:nth-child(even) td{background:#141b22}
+  .tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;margin-right:6px}
+  .t0{background:#20303f;color:var(--accent)}
+  .t1{background:#1f3326;color:var(--accent2)}
+  .t2{background:#3a2a1a;color:var(--warn)}
+  .note{border-left:3px solid var(--warn);background:#1e1a12;padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0;font-size:13.5px}
+  .ok{border-left-color:var(--accent2);background:#12201a}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0 4px}
+  button{background:#22303f;color:var(--txt);border:1px solid #35485c;border-radius:7px;
+         padding:7px 14px;font-size:13px;cursor:pointer}
+  button:hover{background:#2b3d50}
+  button.on{background:#1d4f6e;border-color:var(--accent);color:#fff}
+  label.sl{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--dim)}
+  input[type=range]{width:110px;accent-color:var(--accent)}
+  .readouts{display:flex;flex-wrap:wrap;gap:18px;font-size:13px;color:var(--dim);margin-top:8px}
+  .readouts b{color:var(--txt);font-family:Consolas,monospace;font-weight:600}
+  .legend{display:flex;gap:18px;font-size:12.5px;color:var(--dim);margin:6px 0}
+  .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+  canvas{width:100%;display:block;border-radius:6px}
+  #plotMain{height:280px}
+  #plotQs{height:200px}
+  .small{font-size:12.5px;color:var(--dim)}
+	ul{margin:6px 0 6px 22px;padding:0}
+	li{margin:4px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>大yaw分担（粗精双级）— 实现流程与物理数学原理</h1>
+<p class="sub">小yaw负责"快而小"，大yaw负责"慢而大"。小yaw的净偏角始终在中位附近，两边行程、负载、增益对称，因此同一组 PID 天然左右一致；响应由高带宽的小yaw保留。<br>
+<span style="color:var(--warn)">如果你觉得"这不就是现有的大yaw PID 吗"？看第 3.1 节；<br>
+如果你觉得"加了 I 和前馈不就是让大yaw跟得更紧吗"？看第 3.3 节（两种"紧"的区别）；<br>
+如果你是"准备动手改"，直接跳到 <b>3.5 节</b>（先改哪个、为什么不能先动 PID 参数）；<br>
+想知道"为什么是前馈、为什么是 2.5 Hz"，看 <b>3.6 节</b>；<br>
+想知道"自瞄（Auto_Follow）模式怎么改"，看 <b>3.7 节</b>；<br>
+自瞄里小yaw 在做高频小范围跟踪时大yaw 怎么处理，看 <b>3.8 节</b>；<br>
+<b>Auto_Follow 的最终完整方案（流程+仿真+落地清单）看 <a href="#s39" style="color:var(--accent2)">3.9 节</a></b>——以它为准；<br>
+<b>Manual 模式的前馈怎么加（具体到行）看 <a href="#s310" style="color:var(--accent)">3.10 节</a></b>。</span></p>
+
+<!-- ============================================================ -->
+<h2>1. 物理结构：两个串联的yaw关节</h2>
+<div class="panel">
+<svg viewBox="0 0 980 300" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrA" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+      <path d="M0,0 L9,4.5 L0,9 z" fill="#4cc2ff"/>
+    </marker>
+    <marker id="arrG" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+      <path d="M0,0 L9,4.5 L0,9 z" fill="#7ee081"/>
+    </marker>
+    <marker id="arrW" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+      <path d="M0,0 L9,4.5 L0,9 z" fill="#ffb454"/>
+    </marker>
+  </defs>
+
+  <!-- chassis -->
+  <rect x="100" y="230" width="220" height="56" rx="6" fill="#1d2733" stroke="#3a4c60"/>
+  <text x="210" y="264" text-anchor="middle" fill="#8fa3b8" font-size="15">底盘 / 机器人</text>
+
+  <!-- big yaw motor -->
+  <rect x="180" y="156" width="60" height="74" rx="6" fill="#20303f" stroke="#4cc2ff"/>
+  <text x="210" y="198" text-anchor="middle" fill="#4cc2ff" font-size="13">大yaw</text>
+
+  <!-- rotor arm -->
+  <rect x="210" y="130" width="430" height="20" rx="5" fill="#22303f" stroke="#3a4c60"/>
+  <text x="425" y="116" text-anchor="middle" fill="#8fa3b8" font-size="13">大yaw转子（承载整个上半部分）</text>
+
+  <!-- small yaw motor -->
+  <rect x="560" y="92" width="56" height="40" rx="6" fill="#1f3326" stroke="#7ee081"/>
+  <text x="588" y="117" text-anchor="middle" fill="#7ee081" font-size="12.5">小yaw</text>
+
+  <!-- head -->
+  <rect x="540" y="18" width="150" height="62" rx="8" fill="#1d2733" stroke="#3a4c60"/>
+  <circle cx="580" cy="49" r="16" fill="#101820" stroke="#4cc2ff"/>
+  <circle cx="580" cy="49" r="7" fill="#4cc2ff" opacity="0.5"/>
+  <text x="645" y="54" text-anchor="middle" fill="#d9e2ec" font-size="14">头部/相机</text>
+
+  <!-- q_b arrow -->
+  <path d="M 148 226 A 46 46 0 0 0 148 184" fill="none" stroke="#4cc2ff" stroke-width="3" marker-end="url(#arrA)"/>
+  <text x="104" y="176" fill="#4cc2ff" font-size="15">q_b</text>
+
+  <!-- q_s arrow -->
+  <path d="M 632 96 A 34 34 0 0 1 632 128" fill="none" stroke="#7ee081" stroke-width="3" marker-end="url(#arrG)"/>
+  <text x="672" y="116" fill="#7ee081" font-size="15">q_s</text>
+
+  <!-- theta -->
+  <path d="M 760 45 L 876 45" fill="none" stroke="#ffb454" stroke-width="2.5" marker-end="url(#arrW)"/>
+  <text x="762" y="32" fill="#ffb454" font-size="14">θ = q_b + q_s</text>
+  <text x="762" y="70" fill="#8fa3b8" font-size="12">头部相对底盘的航向</text>
+</svg>
+<p class="small" style="margin:6px 0 0">
+  <b style="color:#4cc2ff">q_b</b>：大yaw转角（可连续多圈，承载整个上半部分） ·
+  <b style="color:#7ee081">q_s</b>：小yaw转角（−0.327 / +0.50，精调） ·
+  <b style="color:#ffb454">θ</b>：头部相对底盘的航向 = q_b + q_s
+</p>
+<p class="small" style="margin-top:8px">
+  物理本质：两个刚体串联。大yaw加速时，小yaw级被整体带着走，不承受大yaw加速反力矩；小yaw只需克服自身摩擦/惯量，但行程、线束、机械非线性都受限。
+</p>
+
+<div class="grid2" style="margin-top:12px">
+  <div>
+    <h3>物理参数（现有代码）</h3>
+    <table>
+      <tr><th></th><th>大yaw</th><th>小yaw</th></tr>
+      <tr><td>电机</td><td>DM 电机，V_max=30 rad/s，T_max 软限 2.1 N·m</td><td>扭矩限幅 2.5 N·m</td></tr>
+      <tr><td>行程</td><td>连续多圈</td><td>−0.327 / +0.50 rad（不对称）</td></tr>
+      <tr><td>惯量 / 带宽</td><td>大 / 低</td><td>小 / 高</td></tr>
+      <tr><td>角色</td><td>粗调：慢速、大角度、持续转</td><td>精调：快速、小角度、瞬态与抖动</td></tr>
+    </table>
+  </div>
+  <div>
+    <h3>为什么不能"只让大yaw动"</h3>
+    <ul>
+      <li>大yaw惯量大、减速器间隙大、带宽低 → 起步慢、到位慢、自瞄滞后与抖动；</li>
+      <li>齿隙/摩擦死区会直接暴露在瞄准精度上；</li>
+      <li>小yaw正是用来消除这些误差的——它的快速通道必须保留。</li>
+    </ul>
+    <div class="note ok">正确表述：<b>小yaw的净偏角始终在中位附近，但它一直在快速、高频地动</b>；大yaw承担慢速、大角度、持续的部分。</div>
+  </div>
+</div>
+</div>
+
+<!-- ============================================================ -->
+<h2>2. 核心原理：按频率分工</h2>
+<div class="panel">
+<svg viewBox="0 0 980 240" xmlns="http://www.w3.org/2000/svg">
+  <text x="20" y="28" fill="#8fa3b8" font-size="14">头部期望航向 θ_ref 分解为两部分：</text>
+  <!-- slow -->
+  <path d="M60,150 C160,80 260,200 360,120 C440,60 520,160 600,110" fill="none" stroke="#4cc2ff" stroke-width="3"/>
+  <text x="170" y="70" fill="#4cc2ff" font-size="13">低频 / 慢变化 / 大角度  →  大yaw</text>
+  <!-- fast -->
+  <path d="M60,150 q20,-18 40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0 t40,0"
+        fill="none" stroke="#7ee081" stroke-width="2.5" transform="translate(0,18)"/>
+  <text x="170" y="205" fill="#7ee081" font-size="13">高频 / 快变化 / 小角度（瞬态、跟踪、抖动）  →  小yaw</text>
+  <!-- sum -->
+  <text x="700" y="150" fill="#ffb454" font-size="22">=</text>
+  <path d="M740,150 C800,60 860,220 940,110" fill="none" stroke="#d9e2ec" stroke-width="2.5"/>
+  <text x="760" y="60" fill="#d9e2ec" font-size="13">总运动 θ(1)</text>
+
+  <line x1="20" y1="228" x2="960" y2="228" stroke="#2c3a4a"/>
+  <text x="20" y="224" fill="#8fa3b8" font-size="12.5">分工的物理意义：大yaw惯量大，只适合低频；小yaw带宽高，适合高频。若让大yaw承担高频，响应会明显变慢。</text>
+</svg>
+</div>
+
+<!-- ============================================================ -->
+<h2>3. 控制流程：每条线、每个框在做什么</h2>
+<div class="panel">
+<svg viewBox="0 0 1080 640" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a1" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#8fa3b8"/></marker>
+    <marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#4cc2ff"/></marker>
+    <marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#7ee081"/></marker>
+  </defs>
+
+  <!-- mode layer -->
+  <rect x="20" y="20" width="200" height="86" rx="8" fill="#1d2733" stroke="#3a4c60"/>
+  <text x="120" y="46" text-anchor="middle" fill="#d9e2ec" font-size="13.5">模式层（三模式共用接口）</text>
+  <text x="120" y="68" text-anchor="middle" fill="#8fa3b8" font-size="12">Manual：θ_ref=杆量积分, ω_ff=杆量速率</text>
+  <text x="120" y="86" text-anchor="middle" fill="#8fa3b8" font-size="12">Auto：θ_ref=PC角度, ω_ff=ff_yaw_w</text>
+  <text x="120" y="102" text-anchor="middle" fill="#8fa3b8" font-size="12">Scan：三角波 / 扫频速率</text>
+
+  <!-- reference layer -->
+  <rect x="300" y="20" width="230" height="120" rx="8" fill="#20303f" stroke="#4cc2ff"/>
+  <text x="415" y="46" text-anchor="middle" fill="#4cc2ff" font-size="13.5">共用参考层</text>
+  <text x="415" y="70" text-anchor="middle" fill="#d9e2ec" font-size="12.5">Δθ = wrap(θ_ref − θ_head)</text>
+  <text x="415" y="90" text-anchor="middle" fill="#d9e2ec" font-size="12.5">q_s_ref = clamp(q_s_now + Δθ)</text>
+  <text x="415" y="110" text-anchor="middle" fill="#d9e2ec" font-size="12.5">回写 / 距离基限速 √(2ad)</text>
+  <text x="415" y="130" text-anchor="middle" fill="#8fa3b8" font-size="11.5">（三模式同一实现）</text>
+
+  <!-- allocation -->
+  <rect x="610" y="20" width="240" height="120" rx="8" fill="#2a2336" stroke="#b48cff"/>
+  <text x="730" y="46" text-anchor="middle" fill="#b48cff" font-size="13.5">分配器（本方案新增）</text>
+  <text x="730" y="68" text-anchor="middle" fill="#d9e2ec" font-size="12">ω_b_cmd = k_ff·θ̇_ref</text>
+  <text x="730" y="86" text-anchor="middle" fill="#d9e2ec" font-size="12">+ Kp·q_s + Ki∫q_s</text>
+  <text x="730" y="106" text-anchor="middle" fill="#d9e2ec" font-size="12">中心带 ±BAND（滞回）</text>
+  <text x="730" y="124" text-anchor="middle" fill="#d9e2ec" font-size="12">限速 ±ω_b_max / 限加速度 ±α_b</text>
+
+  <!-- small yaw chain -->
+  <rect x="300" y="220" width="170" height="70" rx="8" fill="#1f3326" stroke="#7ee081"/>
+  <text x="385" y="248" text-anchor="middle" fill="#7ee081" font-size="13">小yaw角度环 P</text>
+  <text x="385" y="270" text-anchor="middle" fill="#8fa3b8" font-size="12">Kp≈12.5 → 速率指令</text>
+
+  <rect x="300" y="330" width="170" height="80" rx="8" fill="#1f3326" stroke="#7ee081"/>
+  <text x="385" y="356" text-anchor="middle" fill="#7ee081" font-size="13">小yaw速度环 P+I</text>
+  <text x="385" y="378" text-anchor="middle" fill="#8fa3b8" font-size="12">+ 摩擦前馈</text>
+  <text x="385" y="396" text-anchor="middle" fill="#8fa3b8" font-size="12">− 大yaw转速前馈</text>
+
+  <!-- big yaw chain -->
+  <rect x="610" y="220" width="170" height="70" rx="8" fill="#20303f" stroke="#4cc2ff"/>
+  <text x="695" y="248" text-anchor="middle" fill="#4cc2ff" font-size="13">大yaw角度/速度环</text>
+  <text x="695" y="270" text-anchor="middle" fill="#8fa3b8" font-size="12">+ 摩擦前馈(已有)</text>
+
+  <!-- motors/head -->
+  <rect x="300" y="470" width="170" height="56" rx="8" fill="#1d2733" stroke="#3a4c60"/>
+  <text x="385" y="504" text-anchor="middle" fill="#d9e2ec" font-size="13">小yaw电机 → 头部</text>
+  <rect x="610" y="470" width="170" height="56" rx="8" fill="#1d2733" stroke="#3a4c60"/>
+  <text x="695" y="504" text-anchor="middle" fill="#d9e2ec" font-size="13">大yaw电机 → 上半部分</text>
+
+  <!-- sensors -->
+  <rect x="300" y="570" width="480" height="48" rx="8" fill="#141b22" stroke="#3a4c60"/>
+  <text x="540" y="600" text-anchor="middle" fill="#8fa3b8" font-size="12.5">传感器：头部 IMU(θ_head, ω_head) · 小yaw编码器(q_s) · 大yaw编码器(q_b, ω_b)</text>
+
+  <!-- arrows -->
+  <line x1="220" y1="63" x2="300" y2="63" stroke="#8fa3b8" stroke-width="2" marker-end="url(#a1)"/>
+  <line x1="530" y1="80" x2="610" y2="80" stroke="#8fa3b8" stroke-width="2" marker-end="url(#a1)"/>
+  <line x1="385" y1="140" x2="385" y2="220" stroke="#7ee081" stroke-width="2" marker-end="url(#a3)"/>
+  <line x1="385" y1="290" x2="385" y2="330" stroke="#7ee081" stroke-width="2" marker-end="url(#a3)"/>
+  <line x1="385" y1="410" x2="385" y2="470" stroke="#7ee081" stroke-width="2" marker-end="url(#a3)"/>
+  <line x1="730" y1="140" x2="695" y2="220" stroke="#4cc2ff" stroke-width="2" marker-end="url(#a2)"/>
+  <line x1="695" y1="290" x2="695" y2="470" stroke="#4cc2ff" stroke-width="2" marker-end="url(#a2)"/>
+
+  <!-- q_s feedback to allocator -->
+  <path d="M 470 250 L 560 250 L 560 100 L 610 100" fill="none" stroke="#b48cff" stroke-width="2" marker-end="url(#a1)"/>
+  <text x="500" y="242" fill="#b48cff" font-size="11.5">q_s 反馈</text>
+
+  <!-- theta feedback -->
+  <path d="M 385 470 L 385 440 L 250 440 L 250 160 L 300 160" fill="none" stroke="#8fa3b8" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#a1)"/>
+  <text x="120" y="434" fill="#8fa3b8" font-size="11.5">θ_head / ω_head IMU 反馈</text>
+
+  <!-- big yaw rate ff to small yaw speed loop -->
+  <path d="M 610 260 L 545 260 L 545 370 L 470 370" fill="none" stroke="#ffb454" stroke-width="2" marker-end="url(#a1)"/>
+  <text x="548" y="320" fill="#ffb454" font-size="11.5">−ω_b 前馈</text>
+
+  <!-- q_b feedback -->
+  <path d="M 695 470 L 695 445 L 860 445 L 860 255 L 780 255" fill="none" stroke="#4cc2ff" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#a2)"/>
+  <text x="800" y="438" fill="#8fa3b8" font-size="11.5">q_b 反馈</text>
+</svg>
+
+<div class="grid2" style="margin-top:8px">
+  <div>
+    <h3>流程顺序（每拍一次）</h3>
+    <ol class="small" style="line-height:1.9">
+      <li>模式层给出 <code>θ_ref, ω_ff</code>（Manual/Auto/Scan 各自来源）</li>
+      <li>参考层算 <code>Δθ</code>、<code>q_s_ref</code>，并做钳位/回写/限速</li>
+      <li>分配器读 <code>q_s</code>，算 <code>ω_b_cmd</code>，限速限加速度后写 <code>target.big_yaw</code></li>
+      <li>小yaw环：角度 P → 速度 P+I（−大yaw转速前馈）→ 力矩+摩擦前馈</li>
+      <li>大yaw环：角度/速度环（+已有摩擦前馈）→ 力矩</li>
+      <li>传感器更新（下一拍）</li>
+    </ol>
+  </div>
+  <div>
+    <h3>门控与状态</h3>
+    <table>
+      <tr><th>条件</th><th>动作</th></tr>
+      <tr><td>进入展开态</td><td>分配目标=当前q_b（无扰接管），积分清零</td></tr>
+      <tr><td>折叠/展开运动</td><td>冻结分配（<code>big_pitch_moving</code>）</td></tr>
+      <tr><td>Zero_Force</td><td>清分配状态、积分</td></tr>
+      <tr><td>折叠态</td><td>分配禁用（走现有折叠航向环）</td></tr>
+      <tr><td>相对角异常</td><td>保留现有保护：target=now</td></tr>
+    </table>
+  </div>
+</div>
+</div>
+
+<h3 style="font-size:17px;margin:36px 0 10px;padding-left:10px;border-left:4px solid var(--purple);color:#fff">3.1 分配器 ≠ 现有大yaw PID（最容易误解的地方）</h3>
+<div class="panel">
+  <div class="grid2">
+    <div>
+      <p><b style="color:var(--accent)">现有大yaw PID 是"运动员"</b>：你告诉它"去某个角度"，它负责把大yaw电机开过去。展开态它的目标固定为 <code>0</code>（保持不动），它<b>根本不知道小yaw已经偏了多少</b>。</p>
+      <p><b style="color:var(--purple)">分配器是"教练"</b>：它盯着小yaw偏离中位多少（<code>q_s</code>），决定大yaw该往哪走、走多快，然后把指令交给现有大yaw PID 去执行。</p>
+    </div>
+    <div>
+      <div class="note" style="border-left-color:var(--purple);background:#1d1a2b">
+        <b>结论：不是同一个环，也不是重复的 PID。</b><br>
+        分配器是新增在现有大yaw环外面的<b>慢速决策外环</b>（1–3 Hz）；现有大yaw角度/速度 PID 仍然是<b>快速执行内环</b>，原样复用。两层时间尺度不同，形成级联，互不抢活。
+      </div>
+    </div>
+  </div>
+
+  <svg viewBox="0 0 1120 320" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <marker id="fa1" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#8fa3b8"/></marker>
+      <marker id="fa2" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#b48cff"/></marker>
+    </defs>
+
+    <!-- 现在 -->
+    <text x="10" y="22" fill="#8fa3b8" font-size="13">现在：小yaw一个人扛全部转向，大yaw目标固定为 0</text>
+    <rect x="10" y="40" width="140" height="56" rx="7" fill="#1d2733" stroke="#3a4c60"/>
+    <text x="80" y="73" text-anchor="middle" fill="#d9e2ec" font-size="12.5">模式逻辑</text>
+    <rect x="190" y="40" width="150" height="56" rx="7" fill="#1d2733" stroke="#3a4c60"/>
+    <text x="265" y="73" text-anchor="middle" fill="#d9e2ec" font-size="12.5">大yaw目标 = 0</text>
+    <rect x="380" y="40" width="150" height="56" rx="7" fill="#1d2733" stroke="#3a4c60"/>
+    <text x="455" y="73" text-anchor="middle" fill="#d9e2ec" font-size="12.5">大yaw角度PID</text>
+    <rect x="570" y="40" width="150" height="56" rx="7" fill="#1d2733" stroke="#3a4c60"/>
+    <text x="645" y="73" text-anchor="middle" fill="#d9e2ec" font-size="12.5">大yaw速度PID</text>
+    <rect x="760" y="40" width="120" height="56" rx="7" fill="#1d2733" stroke="#3a4c60"/>
+    <text x="820" y="73" text-anchor="middle" fill="#d9e2ec" font-size="12.5">大yaw电机</text>
+    <line x1="150" y1="68" x2="190" y2="68" stroke="#8fa3b8" stroke-width="2" marker-end="url(#fa1)"/>
+    <line x1="340" y1="68" x2="380" y2="68" stroke="#8fa3b8" stroke-width="2" marker-end="url(#fa1)"/>
+    <line x1="530" y1="68" x2="570" y2="68" stroke="#8fa3b8" stroke-width="2" marker-end="url(#fa1)"/>
+    <line x1="720" y1="68" x2="760" y2="68" stroke="#8fa3b8" stroke-width="2" marker-end="url(#fa1)"/>
+    <text x="10" y="124" fill="#ffb454" font-size="12">问题：大yaw不知道小yaw偏了多少 → 不会帮忙；小yaw左侧行程先用完 → 左转跟不上。</text>
+
+    <!-- 方案 -->
+    <text x="10" y="168" fill="#8fa3b8" font-size="13">方案：分配器根据 q_s 决定大yaw目标，现有PID原样执行</text>
+    <rect x="10" y="186" width="140" height="56" rx="7" fill="#1f3326" stroke="#7ee081"/>
+    <text x="80" y="219" text-anchor="middle" fill="#7ee081" font-size="12.5">q_s 小yaw偏移</text>
+    <rect x="190" y="186" width="200" height="56" rx="7" fill="#2a2336" stroke="#b48cff"/>
+    <text x="290" y="211" text-anchor="middle" fill="#b48cff" font-size="12.5">分配器（新增）</text>
+    <text x="290" y="229" text-anchor="middle" fill="#8fa3b8" font-size="11">慢 1–3 Hz · 门控 · 限幅 · 前馈</text>
+    <rect x="430" y="186" width="140" height="56" rx="7" fill="#1d2733" stroke="#3a4c60"/>
+    <text x="500" y="219" text-anchor="middle" fill="#d9e2ec" font-size="12.5">大yaw目标</text>
+    <rect x="610" y="186" width="140" height="56" rx="7" fill="#1d2733" stroke="#3a4c60"/>
+    <text x="680" y="219" text-anchor="middle" fill="#d9e2ec" font-size="12.5">大yaw角度PID</text>
+    <rect x="790" y="186" width="140" height="56" rx="7" fill="#1d2733" stroke="#3a4c60"/>
+    <text x="860" y="219" text-anchor="middle" fill="#d9e2ec" font-size="12.5">大yaw速度PID</text>
+    <rect x="970" y="186" width="120" height="56" rx="7" fill="#1d2733" stroke="#3a4c60"/>
+    <text x="1030" y="219" text-anchor="middle" fill="#d9e2ec" font-size="12.5">大yaw电机</text>
+    <line x1="150" y1="214" x2="190" y2="214" stroke="#b48cff" stroke-width="2" marker-end="url(#fa2)"/>
+    <line x1="390" y1="214" x2="430" y2="214" stroke="#8fa3b8" stroke-width="2" marker-end="url(#fa1)"/>
+    <line x1="570" y1="214" x2="610" y2="214" stroke="#8fa3b8" stroke-width="2" marker-end="url(#fa1)"/>
+    <line x1="750" y1="214" x2="790" y2="214" stroke="#8fa3b8" stroke-width="2" marker-end="url(#fa1)"/>
+    <line x1="930" y1="214" x2="970" y2="214" stroke="#8fa3b8" stroke-width="2" marker-end="url(#fa1)"/>
+    <rect x="600" y="176" width="500" height="76" rx="7" fill="none" stroke="#3a4c60" stroke-dasharray="6 4"/>
+    <text x="850" y="170" text-anchor="middle" fill="#8fa3b8" font-size="11">现有链路：完全复用</text>
+    <text x="10" y="292" fill="#8fa3b8" font-size="12">分配器只决定“往哪转、转多快”；怎么稳稳转过去，仍然交给现有大yaw角度/速度环。</text>
+  </svg>
+
+  <table style="table-layout:fixed">
+    <colgroup><col style="width:110px"><col><col></colgroup>
+    <tr><th></th><th>现有大yaw PID</th><th>分配器（新增）</th></tr>
+    <tr><td style="white-space:nowrap">反馈信号</td><td>大yaw自己的角度<br><span class="small">（现有代码的“角度PID”实际是隐式外环，反馈是 q_s；若改成“电机角位置内环”才需要真实大yaw角，见 3.2）</span></td><td><b>小yaw相对大yaw转子的偏移 q_s</b></td></tr>
+    <tr><td style="white-space:nowrap">控制目标</td><td>把大yaw钉在 0（异常时钉在当前）</td><td>把小yaw拉回中位</td></tr>
+    <tr><td style="white-space:nowrap">输出</td><td>大yaw电机的力矩</td><td>大yaw的目标/速度指令（交给现有PID执行）</td></tr>
+    <tr><td style="white-space:nowrap">带宽</td><td>关节伺服（快，几十 Hz）</td><td>1–3 Hz（慢，只做“回中”）</td></tr>
+    <tr><td style="white-space:nowrap">模式覆盖</td><td>仅 Auto 里有 <code>big_yaw_rho</code> 半成品</td><td>手动 / 自瞄 / 扫描统一</td></tr>
+    <tr><td style="white-space:nowrap">门控与限幅</td><td>无</td><td>中心带+滞回、速度/加速度限幅、折叠冻结</td></tr>
+    <tr><td style="white-space:nowrap">前馈</td><td>无（只有摩擦前馈）</td><td>杆量 / PC 转速提前量</td></tr>
+    <tr><td style="white-space:nowrap">代码落点</td><td><code>target_val.big_yaw_angle = 0</code>（gimbal.cpp:1352 起）</td><td>改写 <code>target_val.big_yaw_angle</code> 的<b>来源</b>；后面的环不动</td></tr>
+  </table>
+
+  <div class="note">
+    <b>为什么不能直接把 q_s 塞进现有大yaw PID 的误差里？</b><br>
+    那样等于让小yaw环和大yaw环用相近的带宽去纠正同一个偏差，两边会互相抢、互相拖，容易振荡。
+    分配器故意做慢（1–3 Hz）、只在偏出中心带时启动、输出经过限速/限加速度——这是控制里的<b>级联（cascade）</b>：外层慢慢“腾位置”，内层快速“执行到位”。
+  </div>
+  <div class="note ok">
+    <b>现成的证据：</b>Auto 分支里的 <code>big_yaw_rho</code>（gimbal.cpp:1155–1166）就是“根据小yaw偏移去调大yaw目标”的半成品——说明这个思路本来就有，只是只做在 Auto、没有门控/限幅/前馈，而且反馈还接错了。分配器就是把它补完整并统一到三个模式。
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h3 style="font-size:17px;margin:36px 0 10px;padding-left:10px;border-left:4px solid var(--accent2);color:#fff">3.2 小陀螺（底盘旋转）时会不会乱？</h3>
+<div class="panel">
+  <div class="grid2">
+    <div>
+      <p><b style="color:var(--red)">会——如果按“大yaw电机绝对角 + 固定位置目标”去做。</b></p>
+      <div class="formula">θ_head = θ_chassis + q_b + q_s</div>
+      <p class="small">
+        小陀螺时 <code>θ_chassis</code> 连续变化。要让头部世界航向不变，<code>q_b</code>（电机相对底盘角）必须连续反向转动。
+        如果用固定目标（如 0）对 <code>q_b</code> 做位置闭环，控制器会把头部“钉”在底盘上 → 头跟着底盘一起转；
+        而且电机多圈角会无界增长/回绕，位置环必然出问题。
+      </p>
+    </div>
+    <div>
+      <p><b style="color:var(--accent2)">正确做法：分层用不同坐标。</b></p>
+      <ul class="small" style="line-height:1.9">
+        <li><b>外环（分配器）</b>：输入 <code>q_s</code>（相对转子），输出大yaw的<b>相对转速</b>指令——q_s 与小陀螺无关，天然不受影响；</li>
+        <li><b>内环</b>：保持现有<b>世界角速度环</b> + 底盘转速前馈（<code>chassis_angular</code> / <code>gimbal_big_yaw_ff_calculate</code>），小陀螺由前馈自动抵消；</li>
+        <li><b>大yaw电机多圈角</b>：只用于限位/线缆保护、遥测，<b>不参与</b>展开态闭环。</li>
+      </ul>
+    </div>
+  </div>
+  <div class="note">
+    <b>所以 3.1 里“改 658”要加条件：</b><br>
+    ① 走<b>推荐的“世界系/速率”方案</b>：658 保持 q_s 反而是对的——它就是外环反馈；内环用转子世界转速 + 底盘前馈；<br>
+    ② 只有做<b>“电机角位置内环”</b>时才需要把 658 改成真实大yaw角，而且目标必须写成
+    <code>q_b_target = 世界期望航向 − q_s_ref − 底盘航向</code>；小陀螺下底盘航向最难保证（积分漂移/打滑），<b>不推荐</b>。
+  </div>
+  <div class="note ok">
+    <b>小陀螺验证清单：</b>底盘持续旋转时头部世界航向保持；q_s 仍在中位附近；大yaw 电流/温度正常；底盘角速度数据超时（20 ms）时前馈归零、行为可控；切手动/自瞄无跳变。
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h3 style="font-size:17px;margin:36px 0 10px;padding-left:10px;border-left:4px solid var(--warn);color:#fff">3.3 你说的"跟得更紧"——现象一样，但"紧"有两种来源</h3>
+<div class="panel">
+  <div class="note ok" style="font-size:14px">
+    <b>先承认：现象上你没错。</b>做完以后 q_s 变小、大yaw 更主动，看上去就是"跟得更紧"。
+    但"紧"有两种来源，选错会从"跟不上"变成"两环打架"。
+  </div>
+
+  <div class="grid2">
+    <div>
+      <p><b style="color:var(--red)">路线 A：提高带宽（只加大 Kp）</b></p>
+      <ul class="small" style="line-height:1.9">
+        <li>让大yaw 去追小yaw 的<b>瞬时动作</b>；</li>
+        <li>两环带宽接近 → 互相拖、互相追 → <b>1–3 Hz 低频摆动</b>、启停发抖；</li>
+        <li>把编码器噪声/抖动放大成大yaw 抖动；</li>
+        <li>P 环稳态偏差 = v/Kp，<b>Kp 再大也永远不为 0</b>。</li>
+      </ul>
+    </div>
+    <div>
+      <p><b style="color:var(--accent2)">路线 B：保持低带宽 + I + 前馈（推荐）</b></p>
+      <ul class="small" style="line-height:1.9">
+        <li>大yaw 只接<b>低频/平均</b>部分，快的那部分仍归小yaw；</li>
+        <li>I 把稳态偏差压到 <b>0</b>（0.28 rad → ≈0）；</li>
+        <li>前馈让起步<b>提前发力</b>，q_s 峰值变小；</li>
+        <li>大yaw 自己依旧<b>平滑、慢</b>，不是"急促跟动"。</li>
+      </ul>
+    </div>
+  </div>
+
+  <table>
+    <thead><tr><th style="width:32%">观测项</th><th>路线 A（提带宽）</th><th>路线 B（I + 前馈）</th></tr></thead>
+    <tbody>
+      <tr><td>持续满杆时的 q_s</td><td>变小，但<b>永远不为 0</b></td><td><b>→ 0</b></td></tr>
+      <tr><td>起步瞬间 q_s 峰值</td><td>略小</td><td>明显更小（前馈提前发力）</td></tr>
+      <tr><td>给小yaw 1 Hz ±0.1 rad 摆动</td><td>大yaw <b>跟着一起摆</b>（抢活）</td><td>大yaw <b>基本不动</b>（这本该小yaw 干）</td></tr>
+      <tr><td>大yaw 动作的高频成分</td><td>多（噪声被放大）</td><td>干净，只剩慢趋势</td></tr>
+      <tr><td>大yaw 角加速度/冲击</td><td>尖峰大</td><td>被限加速度压住，平滑</td></tr>
+      <tr><td>1–3 Hz 自激摆动</td><td>容易出现</td><td>不出现（除非 Ki 给太大）</td></tr>
+    </tbody>
+  </table>
+
+  <div class="formula" style="line-height:1.9">
+<span class="dim">同一个指标（q_s 稳态值）看不出区别，要看大yaw 自己怎么动：</span><br>
+A：q_s↓ ← Kp↑ ← 带宽↑ ← <span class="hl">大yaw 跟着抖</span><br>
+B：q_s↓ ← I 补静差 + 前馈补相位 ← <span class="hl2">大yaw 依旧平滑</span>
+  </div>
+
+  <div class="note">
+    <b>一分钟判别实验：</b>展开态、目标航向不动，用手（或临时给 1 Hz ±0.1 rad 正弦）轻轻摆小yaw，看大yaw 动不动。<br>
+    · 大yaw 跟着一起摆 → 你走的是路线 A，会打架；<br>
+    · 大yaw 几乎不动、但持续朝一个方向转时又能一直跟住 → 路线 B，正确。
+  </div>
+
+  <div class="note ok">
+    <b>身体类比：</b>路线 A 像"手腕怎么动、腰就立刻怎么动"——腰和手腕互相拖，动作变小还容易抖；
+    路线 B 像"腰稳稳托住慢慢转，手腕只负责快速微调"。<b>看起来都是"跟得很紧"，但一个是绷紧，一个是稳。</b>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h3 style="font-size:17px;margin:36px 0 10px;padding-left:10px;border-left:4px solid var(--accent);color:#fff">3.4 具体怎么"降低大yaw带宽"（5 个旋钮，按顺序拧）</h3>
+<div class="panel">
+  <div class="note" style="font-size:14px">
+    <b>先分清两个带宽：</b>
+    <span class="tag t0">外环</span>q_s → ω_b，≈ <code>Kp_b</code>（8.85 rad/s ≈ <b>1.41 Hz</b>，τ = <b>113 ms</b>）——<b>它才是"跟得紧不紧"，降的就是它</b>；<br>
+    <span class="tag t1">内环</span>ω_b → 力矩，<b>要保住甚至提高</b>（外环必须慢 3–10 倍，否则两环打架）。
+  </div>
+
+  <table>
+    <thead><tr><th style="width:22%">外环 Kp_b</th><th>闭环时间常数 τ</th><th>等效带宽</th><th>无前馈时稳态 q_s<br><span class="small">（持续 2.5 rad/s）</span></th></tr></thead>
+    <tbody>
+      <tr><td><b>8.85</b>（现状）</td><td>113 ms</td><td>1.41 Hz</td><td style="color:var(--red)">0.283 rad（左侧只剩 0.04）</td></tr>
+      <tr><td>6.0</td><td>167 ms</td><td>0.95 Hz</td><td style="color:var(--red)">0.417 rad（已超左侧）</td></tr>
+      <tr><td>4.0</td><td>250 ms</td><td>0.64 Hz</td><td style="color:var(--red)">0.625 rad（顶死）</td></tr>
+      <tr><td><b>3.0</b>（推荐）</td><td>333 ms</td><td>0.48 Hz</td><td style="color:var(--warn)">0.833 rad —— <b>所以必须先有前馈</b></td></tr>
+      <tr><td>2.0</td><td>500 ms</td><td>0.32 Hz</td><td style="color:var(--warn)">1.25 rad（只能靠 FF+I）</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note" style="border-left-color:var(--red);background:#241416">
+    <b>顺序不能反：</b>先补"期望转速前馈" → 再降 Kp → 最后加 I。反过来做，稳态偏差会从 0.28 rad 涨到 0.8 rad，左边直接顶死，看起来像"更跟不上"。
+  </div>
+
+  <p><b>① 降外环 Kp（唯一的主旋钮）</b></p>
+  <div class="formula">gimbal.cpp:504 / :521 &nbsp;<span class="dim">// rc / pc 大yaw 角度环</span><br>
+angle.init(<span class="hl">3.0f</span>, 0.0f, <span class="hl">0.0f</span>, 0.0f, <span class="hl2">3.0f</span>, 10.0f, ...)</div>
+  <p class="small">Kp 8.85 → <b>2.0~3.0</b>；Kd 0.0025 一起归 0（D 放大高频 = 提带宽，反着来）；i_out_max 0.5 → <b>≥3.0</b>（否则加了 I 也会被卡死）。折叠环 <code>rc/pc_big_yaw_fold_pid</code>（:507/:524）不用改。</p>
+
+  <p><b>② 期望转速前馈（降 Kp 的前提）</b></p>
+  <div class="formula">gimbal.cpp:1363 &nbsp;<span class="dim">// Manual</span><br>
+target_val.big_yaw_omega = <span class="hl2">ff_rate</span> - rc_big_yaw_pid.angle.get_out();<br>
+<span class="dim">// = ff_rate + Kp_b·q_s —— 稳态需求由 ff_rate 承担，q_s 才能真的回 0</span></div>
+  <p class="small"><code>ff_rate</code> 取摇杆/自瞄的期望转速，<b>必须过 2–3 Hz 低通</b>；不低通等于把高频又灌回来，等于没降带宽。Auto 分支（:1471 起）同改，并把半成品 <code>big_yaw_rho</code> 收编。</p>
+  <div class="note" style="border-left-color:var(--accent);background:#141c26">
+    <b>⚠️ "前馈"有两处，别搞混：</b><br>
+    · <b>要新加的</b>：<span class="tag t0">期望转速前馈</span><code>ff_rate</code> → 加在外环输出上，<b>必须 2–3 Hz 低通</b>；<br>
+    · <b>已有的</b>：<span class="tag t1">摩擦力矩前馈</span><code>gimbal_big_yaw_ff_calculate()</code>（gimbal.cpp:1370）→ 加在内环力矩上，<b>不要低通</b>，它本来就是用来抵消摩擦/底盘拖动的，慢了就没用。
+  </div>
+
+  <p><b>③ 外环输出限速率 / 限加速度（最安全的"非线性降带宽"）</b></p>
+  <div class="formula">ω_b_cmd = constrain(ω_b_cmd, ±<span class="hl">3.0</span>); &nbsp;&nbsp;<span class="dim">// rad/s</span><br>
+ω_b_cmd = rate_limit(ω_b_cmd, <span class="hl">±20~30</span>); &nbsp;<span class="dim">// rad/s²</span></div>
+  <p class="small">小信号带宽不变（不牺牲精调），大阶跃时被拉长 → 有效带宽下降，还顺带消除力矩尖峰和启停冲击。<b>性价比最高，先做这条也能立刻见效。</b></p>
+
+  <p><b>④ 外环输出一阶低通（可选，有相位代价）</b></p>
+  <div class="formula">τ = 1/(2π·f_c)，f_c = <span class="hl">2~3 Hz</span> → τ ≈ 53~80 ms</div>
+  <p class="small">只有在"Kp 已经不能再降、但高频还在抖"时才用。⚠️ 一定加在<b>外环输出（速度指令）</b>上，<b>不要</b>加在内环反馈 <code>gyro[2]</code> 上——加在反馈上会削弱抗扰、还让内环变慢。降 Kp 之后一般不需要它。</p>
+
+  <p><b>⑤ 中心带 + 滞回（只压微抖，不改跟随）</b></p>
+  <div class="formula">|q_s| &lt; <span class="hl">0.02~0.03</span> rad → 外环输出 0、冻结 I；<br>出带阈值 = 带边 + <span class="hl">0.01</span>（滞回，防止抖回）</div>
+  <p class="small">不是降带宽，是消除"中位附近追微抖"。降 Kp 后必须配这条，否则大yaw 会在中位一直小幅游走。</p>
+  <div class="note">
+    <b>本仓库 <code>dead_zone</code> 是"平移型"死区，不是简单归零：</b>
+    <code>pid.cpp:115–127</code> 里误差超带后还会 <code>err ∓= dead_zone</code>，等于给系统加了 <b>dead_zone 大小的回差（间隙）</b>。<br>
+    用在 q_s 外环上：<b>0.02 rad（≈1.15°）可用，上限 0.03</b>；带内误差归零 → 积分自然冻结（这点是好处），但反向时会有一点"空程"。<br>
+    <b>想要更干净</b>：<code>dead_zone = 0</code>，在外面自己写"中心带 + 滞回"（带内冻结 I、保留摩擦前馈），没有回差。
+  </div>
+
+  <p style="margin-top:22px"><b style="color:var(--accent)">一页纸清单（照着做，别漏项）</b></p>
+  <table>
+    <thead><tr><th style="width:8%">#</th><th style="width:34%">改什么</th><th>最容易漏的点</th></tr></thead>
+    <tbody>
+      <tr><td><b>1</b></td><td>加<b>期望转速前馈</b> <code>ff_rate</code></td><td>现在<b>没有</b>这一项（只有内环摩擦前馈）；低通 2–3 Hz。<b>这一步不需要改任何 PID 参数</b></td></tr>
+      <tr><td><b>2</b></td><td>降外环 <code>Kp_b</code> 8.85 → 4~6（再往下到 2~3）</td><td><b>必须在第 1 步之后</b>，否则静差 0.28 → <b>0.76</b>，且被 <code>i_variable_speed_b=0.42</code> 锁死（见 3.5）</td></tr>
+      <tr><td><b>3</b></td><td>加 <code>Ki_b</code> 1~10</td><td><code>i_out_max</code> 0.5 → <b>1.0~1.5</b>（有前馈时够用；无前馈才需 3.0）</td></tr>
+      <tr><td><b>4</b></td><td>外环输出限<b>速率/加速度</b></td><td>最便宜、最安全，<b>只做这条也立刻见效</b></td></tr>
+      <tr><td><b>5</b></td><td>中心带 <code>dead_zone</code> 0.02</td><td>平移型死区有回差，别超 0.03</td></tr>
+      <tr><td><b>6</b></td><td>积分冻结 + 折叠/Zero_Force 门控 + 无扰接管</td><td>加了 I 之后<b>必做</b>：折叠时积分会攒满力矩</td></tr>
+      <tr><td><b>7</b></td><td>Auto 分支同步（收编 <code>big_yaw_rho</code>）</td><td>不改 = "手动好、自瞄不一样"</td></tr>
+    </tbody>
+  </table>
+
+  <table>
+    <thead><tr><th style="width:30%">不要做的事</th><th>原因</th></tr></thead>
+    <tbody>
+      <tr><td>降内环速度环 Kp（0.82）</td><td>内环变慢 → 外环失稳、抗扰变差；要降只降外环</td></tr>
+      <tr><td>加大 Kd</td><td>D 提升高频增益 = <b>提高</b>带宽，方向相反，还会放大噪声</td></tr>
+      <tr><td>靠 <code>out_max=10</code> 限幅来"限带宽"</td><td>那是饱和，会 windup；限带宽要用限<b>速率/加速度</b></td></tr>
+      <tr><td>给 <code>gyro[2]</code> 加低通</td><td>内环要快，滤了反馈 = 自己把内环带宽砍了</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note ok">
+    <b>怎么量降到位：</b>给 <code>target_val.big_yaw_angle</code> 一个 0.2 rad 阶跃，看 q_s 回到 0 的 63% 时间 t<sub>r</sub>：<br>
+    · 现在 ≈ <b>113 ms</b>（1.4 Hz）→ 目标 <b>300–500 ms</b>（0.3–0.5 Hz）；<br>
+    · 手摆小yaw 1 Hz ±0.1 rad：大yaw 应<b>基本不动</b>；<br>
+    · 满杆持续 2.5 rad/s：q_s 稳态应 <b>≈ 0</b>（有 FF+I 时），且左右对称。
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h3 style="font-size:17px;margin:36px 0 10px;padding-left:10px;border-left:4px solid var(--red);color:#fff">3.5 实施顺序：先改 PID 参数是错的（仿真数据说话）</h3>
+<div class="panel">
+  <div class="note" style="border-left-color:var(--red);background:#241416;font-size:14px">
+    <b>结论先说：第一刀不是"降 Kp + 加 Ki"，第一刀是"加期望转速前馈"，而且这一刀<b>不用改任何 PID 参数</b>。</b>
+  </div>
+
+  <p class="small">仿真条件：摇杆 0.3 s 斜坡到 2.5 rad/s 并保持；外环 Kp/Ki/FF 如表中；内环按一阶 τ=30 ms；使用本仓库的变速积分规则（a=0.25、b=0.42）。</p>
+
+  <table>
+    <thead><tr><th style="width:40%">方案</th><th>q_s 峰值</th><th>q_s 稳态</th><th>判定</th></tr></thead>
+    <tbody>
+      <tr><td><b>A 现状</b>（Kp 8.85, Ki 0, imax 0.5, 无FF）</td><td>0.282</td><td style="color:var(--red)">0.282</td><td><b>永不回中</b>，左侧只剩 0.045</td></tr>
+      <tr><td><b>B 先降Kp+加Ki</b>（Kp 3, Ki 5, 无FF）</td><td style="color:var(--red)">0.764</td><td style="color:var(--red)">0.764</td><td><b>顶死，且永远救不回来</b>（见下方"死锁"）</td></tr>
+      <tr><td>K1 只加 I（Kp 8.85, Ki 2, 无FF）</td><td>0.268</td><td style="color:var(--warn)">0.169</td><td>很慢（时间常数 ≈ Kp/Ki ≈ 4.4 s），且占掉一半行程</td></tr>
+      <tr><td style="background:#12201a"><b>M 只加前馈</b>（PID 参数一个不动）</td><td style="color:var(--accent2)">0.081</td><td style="color:var(--accent2)"><b>0.000</b></td><td><b>问题当场消失</b></td></tr>
+      <tr><td>K2 前馈 + Ki 2</td><td>0.079</td><td>-0.002</td><td>更稳，能补前馈误差</td></tr>
+      <tr><td>L 前馈 + Kp 6 + Ki 3</td><td>0.101</td><td>-0.001</td><td>带宽已降一半，仍很干净</td></tr>
+      <tr><td>E 前馈 + Kp 3 + Ki 5（终态方案）</td><td>0.135</td><td>0.003</td><td>理想的"慢外环"</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note" style="border-left-color:var(--red);background:#241416">
+    <b>死锁：本仓库 <code>i_variable_speed_b = 0.42</code> 会把积分直接关掉。</b><br>
+    <code>pid.cpp:154–157</code>：误差 ≥ 0.42 rad 时 <code>speed_ratio = 0</code>，<b>积分完全停止累加</b>。<br>
+    于是"先降 Kp 到 3、再指望 I 把静差拉回来"这条路走不通：静差落到 0.76 rad &gt; 0.42 → 积分永远不工作 → <b>原地锁死</b>。<br>
+    也解释了为什么 <b>必须先把误差压到 0.42 以内</b>（靠前馈），I 才有机会工作。
+  </div>
+
+  <div class="note" style="border-left-color:var(--accent);background:#141c26">
+    <b>修正上一节的 <code>i_out_max</code> 建议：</b>0.5 → <b>3.0</b> 只在"<b>没有前馈</b>、靠 I 独自撑起 2.5 rad/s"时才必须。<br>
+    一旦有前馈，积分只需补前馈的模型误差：仿真中 <code>imax=0.5</code> 与 <code>imax=3.0</code> 结果完全一样（0.135 / 0.003）。<br>
+    <b>建议值：1.0~1.5</b>（前馈误差 20% 时需要的积分正好是 0.5，留 2~3 倍余量）。
+  </div>
+
+  <p style="margin-top:22px"><b style="color:var(--accent)">正确的四刀（每刀都能单独上车验证、单独回滚）</b></p>
+  <table>
+    <thead><tr><th style="width:8%">刀</th><th style="width:30%">改什么</th><th>验证标准</th></tr></thead>
+    <tbody>
+      <tr><td><b>0</b></td><td><b>先别改代码</b>：确认 <code>SMALL_YAW_MAX_OFFSET</code> 到底是 0.50 还是 0.416；记录现状基线（满杆时 q_s 实测稳态值）</td><td>基线可复现；限位真值确定</td></tr>
+      <tr><td><b>1</b></td><td><b>只加期望转速前馈</b> <code>ff_rate</code>（+2.5 Hz 低通）。<b>PID 参数一个不动</b></td><td>q_s 稳态 0.28 → <b>≈0</b>；左转不再顶限位</td></tr>
+      <tr><td><b>2</b></td><td>外环输出<b>限速率 ±3 rad/s / 限加速度 20–30 rad/s²</b> + 中心带 <code>dead_zone</code> 0.02。<b>PID 参数仍不动</b></td><td>启停无冲击；中位不游走</td></tr>
+      <tr><td><b>3</b></td><td>降 <code>Kp_b</code> 8.85 → 4~6（先小步），Kd → 0</td><td>t<sub>r</sub> 变长到 170~250 ms；不抖</td></tr>
+      <tr><td><b>4</b></td><td>加 <code>Ki_b</code> 2~5，<code>i_out_max</code> → 1.0~1.5，配积分冻结 + 门控；Auto 同步</td><td>q_s 稳态 ≈0；折叠/切模式无跳变</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note ok">
+    <b>为什么这个顺序最省事：</b>第 1、2 刀<b>不动 PID 参数</b>，出问题只可能是前馈/限幅写错，回滚一行代码即可；<br>
+    而第 1 刀就已经把"左转跟不上"这个原始问题解决了——<b>降 Kp 是为了防两环打架，不是为了治左转</b>。
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h3 style="font-size:17px;margin:36px 0 10px;padding-left:10px;border-left:4px solid var(--purple);color:#fff">3.6 为什么"只"加 ff_rate？为什么是 2.5 Hz 低通？</h3>
+<div class="panel">
+
+  <h4 style="color:var(--accent);margin:6px 0 6px">① 为什么"只"加这一项就够——三条独立的论证</h4>
+
+  <p><b>代数论证（最硬）：</b></p>
+  <div class="formula">ω_b_cmd = <span class="hl2">ff_rate</span> + Kp·q_s<br>
+稳态（q_s 不变）时 → ω_b = ω_ref，解出 <b>q_s = (ω_ref − ff_rate) / Kp</b></div>
+  <p class="small">
+    <code>Kp</code> 只在<b>分母</b>上。所以"让 q_s = 0"这件事，数学上<b>只有让分子为 0</b>，也就是 <code>ff_rate = ω_ref</code>。<br>
+    调 P 不行（只会让 q_s 变小、永不为 0）；调 I 可以但很慢，而且被 3.5 节那个 <code>b=0.42</code> 卡住。
+  </p>
+
+  <p style="margin-top:16px"><b>结构论证（最安全）：</b></p>
+  <p class="small">
+    前馈是"<b>从参考直接到输出</b>"的通路，<b>不经过误差</b>，因此<b>不进入闭环特征方程</b>。<br>
+    换句话说：<b>加前馈不会改变系统的稳定性、阻尼、抗扰，一丝都不会。</b>它只改变"跟踪误差"这一项。<br>
+    这正是它适合当第一刀的原因——<b>无论参数怎么错，它都不会让系统从稳定变不稳定</b>；最坏情况是前馈给多了，表现为"冲过头再被 P 拉回来"。
+  </p>
+
+  <p style="margin-top:16px"><b>工程论证（最好归因）：</b></p>
+  <p class="small">
+    它只改<b>一行</b>：<code>target_val.big_yaw_omega = ff_rate - angle.get_out()</code>。<br>
+    如果这一刀同时把 Kp、Ki、限幅、死区都动了，一旦出现抖动，你无法判断是哪一个造成的——<b>4 个变量、1 个症状，只能靠猜</b>。
+  </p>
+
+  <h4 style="color:var(--accent);margin:26px 0 6px">② 为什么 ff_rate 必须低通</h4>
+  <p class="small">因为 <code>ff_rate</code> 是"<b>人要怎么动</b>"，里面混着三类东西：</p>
+  <table>
+    <thead><tr><th style="width:26%">成分</th><th style="width:20%">频率</th><th>该不该给大yaw</th></tr></thead>
+    <tbody>
+      <tr><td>有意的转向动作</td><td>0.3 – 2 Hz</td><td style="color:var(--accent2)">✅ 该给（这就是大yaw的活）</td></tr>
+      <tr><td>手抖 / 摇杆抖动</td><td>5 – 20 Hz</td><td style="color:var(--red)">❌ 不该（小yaw干，且它本来就干得了）</td></tr>
+      <tr><td>量化跳变 / 丢包 / 遥控器更新台阶</td><td>几十–上百 Hz</td><td style="color:var(--red)">❌ 绝不（纯噪声）</td></tr>
+    </tbody>
+  </table>
+  <p class="small">低通就是画一条线，把后两类挡在门外。<b>不加低通 = 你主动把噪声灌进一个几公斤重的机构里。</b></p>
+
+  <p style="margin-top:14px"><b>实测代价（仿真：前馈里叠 20 Hz、0.15 rad/s 噪声）</b></p>
+  <table>
+    <thead><tr><th style="width:22%">前馈低通</th><th>大yaw 速度指令抖动 RMS</th><th>大yaw 往复加速度</th><th>表现</th></tr></thead>
+    <tbody>
+      <tr><td style="color:var(--red)"><b>无低通</b></td><td style="color:var(--red)"><b>120 mrad/s</b></td><td>≈ <b>15 rad/s²</b></td><td>大yaw 持续微振、发热、有底噪</td></tr>
+      <tr><td>10 Hz</td><td>48 mrad/s</td><td>≈ 6 rad/s²</td><td>只降到 1/2.5，仍有明显抖动</td></tr>
+      <tr><td>5 Hz</td><td>26 mrad/s</td><td>≈ 3.3 rad/s²</td><td>可接受，但还没到位</td></tr>
+      <tr><td style="background:#12201a"><b>2.5 Hz</b></td><td style="background:#12201a;color:var(--accent2)"><b>13 mrad/s</b></td><td>≈ 1.7 rad/s²</td><td><b>降到 1/9，干净</b></td></tr>
+      <tr><td>1.5 Hz</td><td>8 mrad/s</td><td>≈ 1.0 rad/s²</td><td>更干净，但开始有滞后代价</td></tr>
+    </tbody>
+  </table>
+  <p class="small">注意：这里抖的是<b>大yaw自己</b>，不是 q_s（q_s 被 Kp 夹得很紧，看不出问题）。所以"看 q_s 曲线很漂亮"并不能说明大yaw不在抖。</p>
+
+  <h4 style="color:var(--accent);margin:26px 0 6px">③ 为什么正好是 2.5 Hz——两条约束夹出来的窗口</h4>
+  <div class="grid2">
+    <div>
+      <p><b style="color:var(--red)">下限：不能比外环还慢</b></p>
+      <div class="formula" style="font-size:13px">f<sub>FF</sub> ≥ 2 × f<sub>外环</sub><br>
+现状：2 × 1.41 = <b>2.8 Hz</b><br>
+降 Kp 后：2 × 0.64 = 1.3 Hz</div>
+      <p class="small">前馈是"指挥"，指挥不能比执行者还慢。太慢 → 起步时前馈还没上来，只能靠 P → q_s 峰值变大（下表）。</p>
+    </div>
+    <div>
+      <p><b style="color:var(--red)">上限：不能靠近内环/小yaw</b></p>
+      <div class="formula" style="font-size:13px">f<sub>FF</sub> ≤ f<sub>内环</sub> / 10<br>
+内环 ≈ 25 Hz → <b>≤ 2.5 Hz</b></div>
+      <p class="small">超过就变成"大yaw 去追瞬时动作"，与高带宽的小yaw抢活，两环开始打架。</p>
+    </div>
+  </div>
+
+  <table>
+    <thead><tr><th style="width:20%">前馈低通</th><th>q_s 峰值（Kp 8.85 + FF）</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>0.8 Hz</td><td>0.144</td><td>起步滞后大，小yaw 先偏出去 8.3°，占掉左侧 44%</td></tr>
+      <tr><td>1.0 Hz</td><td>0.131</td><td>还是太慢</td></tr>
+      <tr><td>2.0 Hz</td><td>0.092</td><td>可用</td></tr>
+      <tr><td style="background:#12201a"><b>2.5 Hz</b></td><td style="background:#12201a;color:var(--accent2)"><b>0.081</b></td><td><b>推荐：滞后与噪声的最佳折中</b></td></tr>
+      <tr><td>5.0 Hz</td><td>0.056</td><td>跟踪更好，但噪声只衰减 1/4</td></tr>
+      <tr><td>无低通</td><td>0.028</td><td>跟踪最好，但大yaw 抖动 120 mrad/s</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note ok">
+    <b>一句话记住：</b>2.5 Hz 是<b>两条线交叉的地方</b>——比外环快 1.8 倍（前馈来得及），比内环慢 10 倍（不跟小yaw抢活），同时把 20 Hz 以上的手抖/噪声压到 1/8。
+  </div>
+
+  <h4 style="color:var(--accent);margin:26px 0 6px">④ 落到你的代码：三个具体的坑</h4>
+  <table>
+    <thead><tr><th style="width:34%">坑</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>现有 <code>pc_filter.yaw_omega</code> 是 <b>50 Hz</b><br><span class="small">（gimbal.cpp:481）</span></td><td>50 Hz 对"滤噪声"几乎等于没滤（20 Hz 只衰减 1.15 倍）。<b>不能直接拿来当 ff_rate</b>，必须在它后面再串一级 2.5 Hz</td></tr>
+      <tr><td>Manual 的摇杆量<b>完全没有滤波</b><br><span class="small">（gimbal.cpp:931，只有死区 + 限幅）</span></td><td>必须自己加一级；可以用现成的 <code>low_pass_filter_class</code></td></tr>
+      <tr><td><b style="color:var(--red)">别照抄旁边那个 30 Hz</b><br><span class="small">（<code>small_yaw_ff_omega_filter</code>，gimbal.cpp:477）</span></td><td>那个 <b>虽然也叫"速度前馈"，但它喂的是"大yaw当前角速度"</b>（:770），用途是<b>抵消扰动</b>——扰动补偿必须快，30 Hz 合理。<br>新加的这一个喂的是"<b>期望转速</b>"，用途是<b>指令前馈</b>——它定义了大yaw这一层的带宽，必须慢。<b>同样叫前馈，一个是抗扰，一个是指令，带宽差 10 倍。</b></td></tr>
+      <tr><td>符号</td><td>现有 <code>target = -angle.get_out()</code> 已经把符号处理好了，<b>ff_rate 直接用正的期望转速</b>（与头部转向同向），不要再取反</td></tr>
+    </tbody>
+  </table>
+
+  <div class="formula" style="line-height:1.9">
+<span class="dim">// 2.5 Hz、1 kHz 调用的实际系数（bilinear + 预畸变）</span><br>
+K = tan(π · 2.5 · 0.001) = 0.007854<br>
+b0 = K/(1+K) = 0.007793 &nbsp; → &nbsp; α_eff = 2·b0 = <span class="hl">0.0156</span> &nbsp; → &nbsp; τ = 1/(2π·2.5) = <span class="hl">63.7 ms</span><br>
+<span class="dim">// 即每毫秒把"当前值 → 目标值"的差距补掉 1.56%</span>
+  </div>
+
+  <p style="margin-top:16px"><b>照抄现有 <code>small_yaw_ff_omega</code> 的五处改法（字段都已经现成）</b></p>
+  <table>
+    <thead><tr><th style="width:22%">位置</th><th>改什么</th></tr></thead>
+    <tbody>
+      <tr><td><code>gimbal.h:238</code><br><span class="small">（挨着已有的那个）</span></td><td>加一个对象：<code>low_pass_filter_class big_yaw_ff_omega_filter;</code></td></tr>
+      <tr><td><code>gimbal.cpp:478</code></td><td><code>gimbal.big_yaw_ff_omega_filter.init(<b>2.5f</b>, 0.001f);</code> &nbsp;<span class="small">（单位 Hz，不是 0.025）</span></td></tr>
+      <tr><td><code>gimbal.cpp:~772</code><br><span class="small">（<code>gimbal_update_feedforward</code>）</span></td><td>照 770–772 的写法再来三行：<br><code>set_now_input(gimbal.ffd_val.big_yaw_omega)</code> → <code>low_calculate_callback()</code> →<br><code>gimbal.ffd_fil_val.big_yaw_omega = ...get_out();</code><br><span class="small"><code>ffd_fil_val</code> 与 <code>ffd_val</code> 都是 <code>gimbal_motor_feedforward_t</code>，<code>big_yaw_omega</code> 字段已存在（gimbal.h:111），不用加字段</span></td></tr>
+      <tr><td><code>gimbal.cpp:931</code>（Manual）<br><code>gimbal.cpp:1145</code>（Auto）</td><td>写入<b>原始</b>期望转速：<br>Manual：<code>gimbal.ffd_val.big_yaw_omega = yaw_angle_increment / dt_s;</code><br>Auto：<code>gimbal.ffd_val.big_yaw_omega = gimbal.input_fil_val.yaw_omega;</code></td></tr>
+      <tr><td><code>gimbal.cpp:1363</code>（Manual）<br><code>gimbal.cpp:1471</code> 起（Auto）</td><td>消费<b>滤波后</b>的值：<br><code>gimbal.target_val.big_yaw_omega = gimbal.ffd_fil_val.big_yaw_omega - gimbal.rc_big_yaw_pid.angle.get_out();</code></td></tr>
+    </tbody>
+  </table>
+  <p class="small"><b>注意执行顺序：</b><code>gimbal_update_feedforward()</code> 必须在 PID 控制之前调用（现在 770 那段就在前面，直接把新代码插在那里即可），否则会用上一拍的滤波值——影响很小，但会让"首拍"多滞后 1 ms。</p>
+
+  <div class="note">
+    <b>想再稳一点（可选）：</b>低通之后再串一个<b>加速度限幅</b>（±20~30 rad/s²）。低通管"频谱"，限加速度管"最坏情况"，两者不重复：低通对突变的初始斜率是 2.5/0.064 ≈ 39 rad/s²，限加速度能把它硬压到 25，且<b>不引入额外相位滞后</b>。
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h3 style="font-size:17px;margin:36px 0 10px;padding-left:10px;border-left:4px solid var(--warn);color:#fff">3.7 Auto_Follow 模式怎么办？（三处必须一起改）</h3>
+<div class="panel">
+  <div class="note" style="font-size:14px">
+    <b>Auto 已经有半套方案，但它被三处问题同时拖住</b>——只改一处，几乎看不出改善。
+  </div>
+
+  <p><b>Auto 与 Manual 的四处差异</b></p>
+  <table>
+    <thead><tr><th style="width:24%">项</th><th style="width:38%">Manual</th><th>Auto_Follow</th></tr></thead>
+    <tbody>
+      <tr><td>大yaw 角度环目标</td><td><code>= 0</code>（gimbal.cpp:958）</td><td style="color:var(--red)"><code>= (1 − rho)·q_s</code>（:1164）</td></tr>
+      <tr><td>目标转速前馈</td><td>无</td><td>无（<code>input_fil_val.yaw_omega</code> 收了但没用）</td></tr>
+      <tr><td>速率斜坡</td><td>无</td><td style="color:var(--red)"><b>1 rad/s²</b>（<code>init(0.001f, 0.001f)</code> @ :530，1 kHz 调用）</td></tr>
+      <tr><td>小yaw 速度环</td><td>Ki = 0</td><td>Ki = 0.25（<b>唯一带积分的轴</b>）</td></tr>
+    </tbody>
+  </table>
+
+  <p style="margin-top:16px"><b><code>big_yaw_rho</code> 到底在做什么？</b></p>
+  <div class="formula" style="line-height:1.9">
+rho = 0.25 + 0.75·n³ &nbsp;&nbsp; n = |q_s| / MAX &nbsp;&nbsp;→&nbsp;&nbsp; rho ∈ [<span class="hl">0.25</span>, <span class="hl">1.0</span>]<br>
+误差 = (1−rho)·q_s − q_s = <span class="hl">−rho·q_s</span> &nbsp;&nbsp;→&nbsp;&nbsp; 等效增益 <b>Kp_eff = 8.85 · rho ∈ [2.2, 8.85]</b>
+  </div>
+  <table>
+    <thead><tr><th>q_s</th><th>0</th><th>0.10</th><th>0.20</th><th>0.33（左限位）</th><th>0.42</th><th>0.50（右限位）</th></tr></thead>
+    <tbody><tr><td>rho</td><td>0.25</td><td>0.26</td><td>0.30</td><td>0.47</td><td>0.69</td><td><b>1.00</b></td></tr></tbody>
+  </table>
+  <p class="small">
+    <b>问题有三：</b>① 中位附近把增益砍到 1/4（2.2），比 Manual 还软；② 仍然是纯 P，<b>没有前馈就没有稳态解</b>；③ 分母用 <code>MAX(0.5)</code>，左边到限位时 n 只有 0.65 → <b>左右增益曲线不对称</b>。
+  </p>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">仿真：单独改哪一处都救不回来</h4>
+  <p class="small">条件同 3.5：摇杆/目标 0.3 s 斜坡到 2.5 rad/s；q_s 钳在 [−0.327, +0.50]（模拟小yaw 顶限位，头部跟丢）；统计 4 s 内"顶在限位"的累计时长。</p>
+  <table>
+    <thead><tr><th style="width:44%">方案</th><th>q_s 峰值</th><th>顶限时长</th><th>结论</th></tr></thead>
+    <tbody>
+      <tr><td><b>Auto 现状</b>（目标 (1−rho)q + 斜坡1 + 无FF）</td><td style="color:var(--red)">0.500</td><td style="color:var(--red)"><b>2.19 s</b></td><td>头部有 2 秒完全跟不上</td></tr>
+      <tr><td>只加 FF（斜坡仍 1）</td><td style="color:var(--red)">0.500</td><td style="color:var(--red)"><b>2.16 s</b></td><td><b>前馈被斜坡吃掉了，等于没加</b></td></tr>
+      <tr><td>只改目标=0（无FF，斜坡1）</td><td style="color:var(--red)">0.500</td><td style="color:var(--red)">2.16 s</td><td>还是跟不上</td></tr>
+      <tr><td>改目标=0 + 斜坡 25（无FF）</td><td>0.282</td><td>0.00 s</td><td>终于能跟住，但占掉 87% 左侧行程</td></tr>
+      <tr><td>改目标=0 + FF（斜坡仍 1）</td><td style="color:var(--red)">0.500</td><td style="color:var(--red)">2.16 s</td><td>FF 照样被吃掉</td></tr>
+      <tr><td style="background:#12201a"><b>目标=0 + FF + 斜坡 25</b></td><td style="background:#12201a;color:var(--accent2)"><b>0.081</b></td><td style="background:#12201a"><b>0.00 s</b></td><td><b>三处齐改才有效</b></td></tr>
+    </tbody>
+  </table>
+
+  <div class="note" style="border-left-color:var(--red);background:#241416">
+    <b>Auto 当前最大的瓶颈不是 PID，是那个 <code>1 rad/s²</code> 的斜坡。</b><br>
+    <code>big_yaw_omega_slope.init(0.001f, 0.001f, ...)</code> = 每次调用加 0.001 rad/s，1 kHz 调用 → <b>1 rad/s²</b>。<br>
+    达到 2.5 rad/s 需要 <b>2.5 秒</b>；而小yaw 在 −0.327 rad 的行程下只能撑 <b>0.13 秒</b>（2.5 rad/s 时）。<br>
+    → <b>大yaw 永远在慢性掉队</b>。这也解释了为什么"自瞄时云台转向跟不上目标"。
+  </div>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">Auto 要改的三处（缺一不可）</h4>
+  <p class="small" style="color:var(--warn)">⚠️ 本节第 3 条已被 <b>3.8 节</b>修正：<b>Auto 不加前馈</b>。</p>
+  <table>
+    <thead><tr><th style="width:8%">#</th><th style="width:32%">改什么</th><th>具体</th></tr></thead>
+    <tbody>
+      <tr><td><b>1</b></td><td>目标 <code>(1−rho)·q_s</code> → <b>0</b></td><td>gimbal.cpp:1164 改成 <code>gimbal.target_val.big_yaw_angle = 0.0f;</code><br>顺手删掉 1161–1162 的 rho 计算（1153 的限位保护判断<b>保留</b>），<code>big_yaw_rho</code> 字段可保留做遥测</td></tr>
+      <tr><td><b>2</b></td><td>斜坡 1 → <b>20~30 rad/s²</b></td><td><code>big_yaw_omega_slope.init(0.025f, 0.025f, ...)</code>（gimbal.cpp:530）<br><span class="small">0.025 rad/s per 1 ms = 25 rad/s²；这是 3.4 节第 ③ 条"限加速度"的正解</span></td></tr>
+      <tr><td><b>3</b></td><td><b>不加前馈</b> <span class="tag t2">修正</span><br><span class="small">（原 3.7 建议加 FF）</span></td><td style="color:var(--red)">Auto 的参考信号含 5–20 Hz 瞄准微调，前馈会把这些高频<b>漏</b>给大yaw（仿真：抖动 ×10~16）。<br>正确做法改用「<b>q_s 低通 2.5 Hz + Ki 4 / i_out_max 3.0</b>」，见 <b>3.8 节</b>。</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    <b>Auto 独有、并且更重要的一点：两个积分器会在低频重叠。</b><br>
+    Auto 的小yaw 速度环是<b>唯一带 Ki 的轴</b>（0.25），大yaw 外环再加 I 之后，两个积分器都在"消静差"，可能互相顶出 1–3 Hz 摆动。<br>
+    &nbsp;&nbsp;· 中心带 <code>dead_zone=0.02</code> 同时冻结大yaw 的积分；<br>
+    &nbsp;&nbsp;· 出现摆动时<b>先降大yaw 的 Ki，不动小yaw</b>（小yaw 的积分在这里是必要的）；<br>
+    &nbsp;&nbsp;· 这条也是 3.8 节「<b>不加前馈、把 I 给足</b>」的原因之一——<b>一个干净的积分器比"前馈+小积分"更容易调稳</b>。
+  </div>
+
+  <div class="note ok">
+    <b>更省事的做法：把两边改成"共用层"。</b><br>
+    Manual 的 <code>:958</code> 与 Auto 的 <code>:1164</code> 是同一件事，<code>:1363</code> 与 <code>:1468</code> 也是同一件事。<br>
+    与其两边各改一遍、以后再次分叉，不如在 <code>gimbal_target_generate()</code> 末尾统一写一次：<br>
+    <code>target_val.big_yaw_angle = 0;</code> &nbsp;+&nbsp; <code>target_val.big_yaw_omega = <b>per-mode 前馈</b>;</code><br>
+    模式分支只负责产出前馈：<b>Manual 用摇杆（+2.5 Hz 低通），Auto 输出 0（不加前馈，见 3.8）</b>。<br>
+    <b>这样 Scan 以后要接进来也只改一处</b>，而且两种模式的"带宽差异"被显式写在一个地方，不会再分叉。
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h3 style="font-size:17px;margin:36px 0 10px;padding-left:10px;border-left:4px solid var(--red);color:#fff">3.8 Auto 里小yaw 在"高频小范围"跟踪时，大yaw 该怎么处理？</h3>
+<div class="panel">
+  <div class="note" style="border-left-color:var(--red);background:#241416;font-size:14px">
+    <b>⚠️ 本节部分数值已被 3.9 节修正。</b>已知小yaw 实际工作频段是 <b>1–5 Hz</b>（本节按 5–20 Hz 估算），因此：<br>
+    q_s 低通 <b>2.5 Hz → 1.0 Hz</b>；FF 在 Auto 里<b>一律不加</b>。<b>请以 3.9 节为最终方案。</b><br>
+    <span class="small">本节的定性结论（前馈是高频漏通道、q_s 反馈需要低通、Auto 不要加 FF）仍然成立。</span>
+  </div>
+  <div class="note" style="border-left-color:var(--red);background:#241416;font-size:14px">
+    <b>先修正 3.6 的结论适用范围：</b>前馈那套是给 <b>Manual</b> 的。<b>Auto_Follow 不应该加前馈</b>——因为它的参考信号里混着瞄准微调，前馈是唯一会把这些高频"漏"给大yaw 的通道。下面是仿真依据。
+  </div>
+
+  <h4 style="color:var(--accent);margin:6px 0 6px">① Auto 的参考信号里有两种成分</h4>
+  <table>
+    <thead><tr><th style="width:26%">成分</th><th style="width:18%">频率 / 幅度</th><th style="width:18%">谁该负责</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><b>目标的持续转动</b><br><span class="small">（目标横移、底盘转向）</span></td><td>0.2 – 2 Hz<br>0 – 3 rad/s</td><td style="color:var(--accent2)"><b>大yaw</b></td><td>这是"行程会被吃光"的原因，必须大yaw 接走</td></tr>
+      <tr><td><b>瞄准微调 / 弹道修正</b><br><span class="small">（PC 的闭环修正、检测抖动）</span></td><td>5 – 20 Hz<br>±0.01 – 0.02 rad</td><td style="color:var(--red)"><b>小yaw</b></td><td>大yaw 追上它 = 纯抖动 + 发热，对命中率毫无帮助</td></tr>
+    </tbody>
+  </table>
+  <p class="small">
+    折算成速度：±0.016 rad 的 10 Hz 微调 = <b>±1.0 rad/s</b> 的角速度。这个量级和"目标横移"（2.5 rad/s）是<b>同一数量级</b>——所以<b>不能靠幅度区分，只能靠频率区分</b>。
+  </p>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">② 仿真：Auto 加前馈会让大yaw 抖 10 倍</h4>
+  <p class="small">条件：目标以 2.5 rad/s 匀速（0.3 s 斜坡）＋叠加 10 Hz、±1.0 rad/s 的瞄准微调；q_s 反馈与 FF 分别低通；斜坡限加速度 25 rad/s²。指标取 4 s 之后的数据。</p>
+  <table>
+    <thead><tr><th style="width:44%">方案</th><th>q_s 均值<br><span class="small">（跟踪质量）</span></th><th>大yaw 转速纹波<br><span class="small">（抖动）</span></th><th>判定</th></tr></thead>
+    <tbody>
+      <tr><td><b>A 现状式</b>（Kp8.85，无滤波，无FF）</td><td style="color:var(--red)">0.283</td><td>0.0496</td><td>回不了中，且抖</td></tr>
+      <tr><td><b>B 只加 q_s 低通 2.5 Hz</b></td><td style="color:var(--red)">0.283</td><td style="color:var(--accent2)"><b>0.0114</b></td><td>抖动降到 1/4.4，但仍不回中</td></tr>
+      <tr><td>C Kp3 + q_s低通 + imax <b>1.5</b> + Ki2</td><td style="color:var(--red)">0.333<br><span class="small">超左限位!</span></td><td>0.0039</td><td><b>积分被 i_out_max 卡死</b></td></tr>
+      <tr><td>D Kp3 + q_s低通 + imax 3 + Ki2</td><td>0.0208</td><td>0.0108</td><td>能用，回中偏慢</td></tr>
+      <tr><td style="background:#12201a"><b>E Kp3 + q_s低通 + imax3 + Ki4</b><br><span class="small" style="background:#12201a">（<b>不加前馈</b>）</span></td><td style="background:#12201a;color:var(--accent2)"><b>0.0010</b></td><td style="background:#12201a;color:var(--accent2)"><b>0.0050</b></td><td style="background:#12201a"><b>回中几乎完美，抖动比现状好 10 倍</b></td></tr>
+      <tr><td>F E + FF 低通 1.5 Hz</td><td>0.0001</td><td style="color:var(--red)">0.0498</td><td style="color:var(--red)"><b>抖动 ×10，和现状一样差</b></td></tr>
+      <tr><td>G E + FF 低通 2.5 Hz</td><td>0.0001</td><td style="color:var(--red)"><b>0.0807</b></td><td style="color:var(--red)"><b>抖动 ×16，比现状还差</b></td></tr>
+    </tbody>
+  </table>
+
+  <div class="formula" style="line-height:1.9">
+<span class="dim">为什么前馈一加就坏：两条路径对 10 Hz 的衰减不一样</span><br>
+反馈路径：开环增益 Kp/ω = 3/62.8 ≈ <span class="hl2">0.048</span> → 衰减 <b>约 20 倍</b>（闭环天然很"聋"）<br>
+前馈路径：一阶低通 2.5 Hz 在 10 Hz 处增益 = 2.5/10 = <span class="hl">0.25</span> → 只衰减 <b>4 倍</b><br>
+<span class="dim">→ 前馈成了 10 Hz 噪声的"主通道"，比反馈大 5 倍。</span>
+  </div>
+
+  <div class="note">
+    <b>结论：Auto 想用前馈，就得把低通做到 ≤ 外环带宽量级（0.5–1 Hz）。</b>可那样前馈几乎只剩"平均值"，作用和 I 项重复——<b>不如干脆不加，把 I 给足</b>。这就是 E 方案。
+  </div>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">③ Manual 能加 FF、Auto 不能：根本区别在参考信号</h4>
+  <table>
+    <thead><tr><th style="width:22%">项</th><th style="width:34%">Manual</th><th>Auto_Follow</th></tr></thead>
+    <tbody>
+      <tr><td>参考信号来源</td><td>摇杆（人手 / 弹簧回中）</td><td>PC 的瞄准解算输出</td></tr>
+      <tr><td>高频成分</td><td><b>几乎没有</b>（人手 0.5–2 Hz，摇杆无抖动）</td><td style="color:var(--red)"><b>5–20 Hz 瞄准微调</b></td></tr>
+      <tr><td>前馈是否安全</td><td style="color:var(--accent2)">✅ 安全，2.5 Hz 低通足够</td><td style="color:var(--red)">❌ 不安全，会漏高频</td></tr>
+      <tr><td>正确做法</td><td><b>FF 2.5 Hz + Kp 4~6 + Ki 2~5</b><br><span class="small">i_out_max 1.0~1.5 够用</span></td><td><b>不加 FF + q_s 低通 2.5 Hz + Kp 3 + Ki 4</b><br><span class="small">i_out_max <b>必须 ≥ 3.0</b>（积分要独自撑起 2.5 rad/s）</span></td></tr>
+    </tbody>
+  </table>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">④ Auto 的完整改法</h4>
+  <table>
+    <thead><tr><th style="width:8%">#</th><th style="width:30%">改什么</th><th>具体</th></tr></thead>
+    <tbody>
+      <tr><td><b>1</b></td><td>目标 <code>(1−rho)·q_s</code> → <b>0</b></td><td>gimbal.cpp:1164 改 <code>= 0.0f;</code>，删 1161–1162（保留 1153 保护）</td></tr>
+      <tr><td><b>2</b></td><td>斜坡 1 → <b>25 rad/s²</b></td><td>gimbal.cpp:530 → <code>init(0.025f, 0.025f, ...)</code></td></tr>
+      <tr><td><b>3</b></td><td><b>q_s 反馈低通 2.5 Hz</b><br><span class="small">（新增，最关键）</span></td><td>新增 <code>low_pass_filter_class big_yaw_qs_filter;</code>（gimbal.h:238 旁）<br><code>init(2.5f, 0.001f)</code>（gimbal.cpp:478 旁）<br>在 :1466 用滤波值：<code>set_now(big_yaw_qs_filter.get_out())</code><br><span class="small"><b>只滤大yaw 角度环的反馈</b>，小yaw 自己仍用原始 q_s</span></td></tr>
+      <tr><td><b>4</b></td><td>外环参数</td><td><code>pc_big_yaw_pid.angle</code>（:521）：<b>Kp 3.0, Ki 4.0, Kd 0</b>，<b><code>i_out_max</code> 0.5 → 3.0</b></td></tr>
+      <tr><td><b>5</b></td><td><b>不加前馈</b></td><td>3.7 节第 3 条"加 FF"在 Auto 里<b>取消</b></td></tr>
+      <tr><td><b>6</b></td><td>中心带</td><td><code>dead_zone = 0.02</code>（:521 第 8 个参数），带内误差归零 → 积分自动冻结</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note" style="border-left-color:var(--accent);background:#141c26">
+    <b>⑤ 还有一个更隐蔽的耦合（次要，但值得知道）</b><br>
+    <code>now_val.big_yaw_omega = imu_data-&gt;gyro[2]</code>（gimbal.cpp:650）是<b>头部世界角速度</b> = 转子角速度 + 小yaw 关节角速度。<br>
+    所以小yaw 以 ±1 rad/s 抖 10 Hz 时，<b>大yaw 内环会把它当成"自己转太快"</b>，按 Kp=0.82 产生约 ±0.82 N·m 的反向力矩——纯发热，还会让转子以约 0.23° 的幅度跟着晃。<br>
+    <b>根治办法：</b>内环反馈改成转子速率 <code>gyro[2] − 小yaw关节角速度</code>（小yaw 电机的 <code>get_now_omega()</code>）。<br>
+    ⚠️ 涉及坐标系与符号（两轴是否严格平行、减速比方向），<b>必须实车逐步验证</b>，不要盲改。<b>优先做 1–6，这一条作为第二阶段。</b>
+  </div>
+
+  <div class="note ok">
+    <b>验证方法（Auto）：</b>① 目标静止、枪口对着墙 → 大yaw 电流应<b>基本平直</b>（纹波 RMS 明显下降）；② 目标匀速横移 2.5 rad/s → q_s 均值 ≈ 0，左右都能跟；③ 让目标做小幅抖动 → <b>大yaw 不动，只有小yaw 在动</b>；④ 急停/急起 → 无 1–3 Hz 摆动、无"顶限位"。
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h3 id="s39" style="font-size:17px;margin:36px 0 10px;padding-left:10px;border-left:4px solid var(--accent2);color:#fff">3.9 Auto_Follow 的最终方案（按"小yaw 工作频段 1–5 Hz"重算）</h3>
+<style>
+.frow{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#101821}
+.fb{background:#16202b;border:1px solid var(--line);border-radius:8px;padding:7px 11px;font-size:13px;line-height:1.5;max-width:100%}
+.fb.k{background:#17324a;border-color:var(--accent)}
+.fb.g{background:#17301f;border-color:var(--accent2)}
+.fb.r{background:#331a1a;border-color:var(--red)}
+.fb.y{background:#332a15;border-color:var(--warn)}
+.fa{color:var(--accent);font-size:14px;line-height:1;margin-left:16px}
+.flbl{font-size:11.5px;color:var(--dim);letter-spacing:.6px}
+</style>
+<div class="panel">
+  <div class="note" style="font-size:14px">
+    <b>这一节取代 3.8 的数值结论。</b>已知小yaw 实际工作频段是 <b>1–5 Hz</b>（不是 10–20 Hz），因此分频点、低通截止、Kp 全部要重算。结论也变了：<b>q_s 低通从 2.5 Hz 下调到 1.0 Hz</b>。
+  </div>
+
+  <h4 style="color:var(--accent);margin:6px 0 6px">① 先把 q_s 拆成三种成分</h4>
+  <table>
+    <thead><tr><th style="width:24%">成分</th><th style="width:15%">频率</th><th style="width:17%">q_s 幅度</th><th style="width:18%">折算角速度</th><th>该谁负责</th></tr></thead>
+    <tbody>
+      <tr><td><b>目标横移 / 底盘转向</b></td><td>0.1 – 1 Hz</td><td>0 – 0.33 rad</td><td>0 – 3 rad/s</td><td style="color:var(--accent2)"><b>大yaw</b></td></tr>
+      <tr><td><b>瞄准微调 / 弹道修正</b></td><td><b>1 – 5 Hz</b></td><td>±0.01 – 0.03 rad</td><td><b>±0.13 – 0.94 rad/s</b></td><td style="color:var(--red)"><b>小yaw</b></td></tr>
+      <tr><td>检测噪声 / 机械振动</td><td>&gt; 5 Hz</td><td>&lt; 0.01 rad</td><td>&lt; 0.3 rad/s</td><td style="color:var(--dim)">都不该跟</td></tr>
+    </tbody>
+  </table>
+  <p class="small">
+    <b>关键：1–5 Hz 折算成速度是 0.13 – 0.94 rad/s，和目标横移（0–3 rad/s）是同一数量级</b>——所以<b>绝不能靠幅度区分，只能靠频率</b>。这也是为什么"加大死区"这条路走不通。
+  </p>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">② 三条约束把参数夹到一个很窄的窗口</h4>
+  <table>
+    <thead><tr><th style="width:22%">约束</th><th style="width:30%">不等式</th><th>推导</th></tr></thead>
+    <tbody>
+      <tr><td><b>① 不抢小yaw 的活</b></td><td><code>f<sub>外环</sub> ≤ 1/3 × 1 Hz = 0.33 Hz</code><br>→ <b>Kp ≤ 2.1</b></td><td>大yaw 在外环带宽处对参考的跟随度 ≈ 0.7；超过小yaw 最低频段就会两环互相拖</td></tr>
+      <tr><td><b>② 撑住启动瞬态</b></td><td><code>f<sub>外环</sub> ≥ 0.4 Hz</code><br>→ <b>Kp ≥ 2.5</b></td><td>目标以 2.5 rad/s 起转时 q_s 也以 2.5 rad/s 增长，可用行程 0.327 rad → 只有 <b>0.13 s</b> 余量；外环必须在 0.2–0.3 s 内把 2.5 rad/s 建起来</td></tr>
+      <tr><td><b>③ 滤波器必须快于外环</b></td><td><code>f<sub>LP</sub> ≥ 2 × f<sub>外环</sub></code></td><td>反馈滤波器相位滞后会吃掉相位裕度。<br><span style="color:var(--red)">仿真已证：Kp1.5 + 0.6 Hz 二阶 → 振荡，q_s 峰值 0.53</span></td></tr>
+    </tbody>
+  </table>
+  <div class="note" style="border-left-color:var(--red);background:#241416">
+    <b>① 和 ② 是直接矛盾的：Kp 不能 ≥2.5 又 ≤2.1。</b><br>
+    所以<b>纯线性外环没有完美解</b>——只能选一个折中点，并用仿真确认"抢活"的代价足够小。<br>
+    <b>取 Kp = 3.0</b>（f<sub>外环</sub> = 0.48 Hz）：在 1 Hz 处大yaw 仍跟随约 <b>30%</b>，但折算成力矩只有约 <b>0.015 N·m</b>（软限矩 2.1 的 0.7%），<b>可以接受</b>。
+  </div>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">③ 三个额外发现（都试过了，不采用）</h4>
+  <table>
+    <thead><tr><th style="width:26%">想法</th><th>为什么不行</th></tr></thead>
+    <tbody>
+      <tr><td><b>幅度门限增益调度</b><br><span class="small">（|q_s|&lt;0.05 小增益，&gt;0.20 满增益）</span></td><td>目标横移时 q_s 长期停在 <b>0.10–0.20</b>——正好落在增益斜坡上，<b>工作点长期"半开"</b>，1–5 Hz 微调被这个斜率放大 → 抖动反而更差（0.047 → 0.289）。<br><b>两头不讨好</b>：门限高了有静差，门限低了放大抖动。</td></tr>
+      <tr><td><b>降低 Kp 到 1.5–2（更慢）</b></td><td>Kp2 → q_s 峰值 0.294（几乎顶到 0.327），且均值 −0.089 → 长期偏在左侧；<b>越慢越顶死</b>。</td></tr>
+      <tr><td><b>给 Auto 加前馈</b></td><td>1–5 Hz 是瞄准微调的主频段，任何 ≤2 Hz 的低通都挡不住它（0.5 Hz 低通在 1 Hz 处仍有 0.45 增益）→ 抖动从 0.047 涨到 <b>0.108（0.5 Hz）/ 0.159（1.0 Hz）</b>。<b>不加。</b></td></tr>
+    </tbody>
+  </table>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">④ 仿真对照（目标 2.5 rad/s，叠加 1/2/3/5 Hz、±0.02 rad 瞄准微调）</h4>
+  <table>
+    <thead><tr><th style="width:42%">方案</th><th>q_s 峰值</th><th>q_s 均值</th><th>大yaw 转速纹波</th><th>判定</th></tr></thead>
+    <tbody>
+      <tr><td><b>现状</b>（Kp8.85 / rho / 斜坡1 / 无滤波）</td><td style="color:var(--red)">0.326<br><span class="small">顶到左限位</span></td><td style="color:var(--red)">0.283</td><td style="color:var(--red)">0.2166</td><td>基准</td></tr>
+      <tr><td>Kp3 Ki2 imax3 + q_s <b>2.5 Hz</b></td><td>0.124</td><td>0.039</td><td>0.0713</td><td>好，但没到位</td></tr>
+      <tr><td style="background:#12201a"><b>Kp3 Ki2 imax3 + q_s 1.0 Hz</b><br><span class="small" style="background:#12201a">（<b>推荐</b>）</span></td><td style="background:#12201a;color:var(--accent2)"><b>0.104</b></td><td style="background:#12201a;color:var(--accent2)"><b>0.029</b></td><td style="background:#12201a;color:var(--accent2)"><b>0.0473</b></td><td style="background:#12201a"><b>抖动降到 1/4.6，全程不碰限位</b></td></tr>
+      <tr><td>Kp2 Ki2 imax3 + q_s 1.0 Hz</td><td style="color:var(--red)">0.294</td><td style="color:var(--red)">−0.089</td><td style="color:var(--red)">0.211</td><td>太慢，顶行程</td></tr>
+      <tr><td>Kp4 Ki2 imax3 + q_s 1.0 Hz</td><td>0.159</td><td>0.067</td><td>0.067</td><td>抖 + 抢活</td></tr>
+      <tr><td>Kp3 Ki1 imax3 + q_s 1.0 Hz</td><td style="color:var(--red)">0.339</td><td style="color:var(--red)">0.204</td><td>0.049</td><td><b>Ki 太小，回不了中</b></td></tr>
+      <tr><td>Kp3 Ki3 imax4 + q_s 1.0 Hz</td><td>0.171</td><td>−0.027</td><td>0.088</td><td>过冲</td></tr>
+      <tr><td>推荐 + FF 1.0 Hz</td><td>0.102</td><td>−0.010</td><td style="color:var(--red)">0.159</td><td>抖动 ×3.4</td></tr>
+      <tr><td>推荐 + FF 0.5 Hz</td><td>0.128</td><td>−0.028</td><td style="color:var(--red)">0.108</td><td>抖动 ×2.3，峰值还变大</td></tr>
+      <tr><td>幅度门限增益调度（g 0.08, 0.05–0.20）</td><td>0.252</td><td>0.139</td><td style="color:var(--red)">0.289</td><td>工作点落在斜坡上 → 放大抖动</td></tr>
+      <tr><td>Kp1.5 Ki3 imax4 + q_s 0.6 Hz 二阶</td><td style="color:var(--red)">0.534</td><td style="color:var(--red)">−0.186</td><td style="color:var(--red)">0.458</td><td><b>滤波器慢于外环 → 失稳</b></td></tr>
+    </tbody>
+  </table>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">⑤ 具体流程：Auto_Follow 里大yaw 这条线怎么走</h4>
+
+  <div class="frow"><span class="flbl">参考通路</span>
+    <span class="fb k">PC 下发 <code>yaw_angle</code></span><span class="fa">↓</span>
+    <span class="fb"><code>target_val.gimbal_yaw_angle</code><br><span class="small">（50 Hz 滤波，:1144）</span></span><span class="fa">↓</span>
+    <span class="fb"><code>delta = wrap(target − now)</code><br><span class="small">:1147</span></span><span class="fa">↓</span>
+    <span class="fb g"><code>small_yaw_angle = clamp(q_s + delta, MIN, MAX)</code><br><span class="small">:1148 —— 小yaw 负责 1–5 Hz 全部跟随</span></span>
+  </div>
+
+  <div class="frow"><span class="flbl">分担通路</span>
+    <span class="fb">q_s = 小yaw 关节角 − 中位<br><span class="small">含 0.1–1 Hz 位移 + 1–5 Hz 微调</span></span><span class="fa">↓</span>
+    <span class="fb y"><b>低通 1.0 Hz</b><br><span class="small">新增 big_yaw_qs_filter<br>滤掉 2–5 Hz，1 Hz 留 70%</span></span><span class="fa">↓</span>
+    <span class="fb k"><b>PID：目标 0</b><br><span class="small">Kp 3.0 / Ki 2.0 / Kd 0<br>i_out_max 3.0，dead_zone 0.02</span></span><span class="fa">↓</span>
+    <span class="fb">ω_b 指令<br><span class="small">输出限 ±3 rad/s</span></span>
+  </div>
+
+  <div class="frow"><span class="flbl">执行通路</span>
+    <span class="fb y"><b>限加速度 25 rad/s²</b><br><span class="small">big_yaw_omega_slope<br>init(0.025f, 0.025f)</span></span><span class="fa">↓</span>
+    <span class="fb">速度环 Kp0.82<br><span class="small">反馈 gyro[2]</span></span><span class="fa">↓</span>
+    <span class="fb">＋摩擦前馈<br><span class="small">gimbal_big_yaw_ff_calculate</span></span><span class="fa">↓</span>
+    <span class="fb g">大yaw 电机<br><span class="small">限矩 2.1 N·m</span></span>
+  </div>
+
+  <div class="frow"><span class="flbl">前馈</span>
+    <span class="fb r"><b>不加</b> ✗<br><span class="small">1–5 Hz 会顺着前馈漏给大yaw</span></span>
+    <span class="fa">↓</span>
+    <span class="fb">稳态需求全部由 <b>Ki 积分</b>承担<br><span class="small">所以 <code>i_out_max</code> 必须 ≥ 3.0</span></span>
+  </div>
+
+  <div class="note">
+    <b>如果一定要加（不推荐）：两个条件必须同时满足</b><br>
+    <b>① 低通更陡更低</b>：≤ 0.5 Hz、<b>二阶</b>（一阶在 1 Hz 处仍有 0.45 增益，挡不住）。<br>
+    <b>② <code>i_out_max</code> 必须同步缩到 1.0 左右</b> —— 这是最容易踩的坑：<br>
+    &nbsp;&nbsp;前馈和积分<b>在提供同一份稳态转速</b>，两者叠加会过冲。仿真里"FF 0.5 Hz + imax 仍保持 4.0"的结果是 <b>q_s 均值 −0.689 rad</b>（反向冲过头、直接撞另一侧限位）；把 imax 降到 1.0 才回到 −0.028。<br>
+    <b>收益 vs 代价：</b>q_s 峰值 0.104 → 0.102（几乎没改善），大yaw 纹波 0.047 → <b>0.108（×2.3）</b>。→ <b>不值得</b>。
+  </div>
+
+  <div class="frow"><span class="flbl">保护</span>
+    <span class="fb">|q_s| 越界（:1153）→ 冻结目标<br><span class="small">MIN×1.1 / MAX×1.1</span></span>
+    <span class="fa">↓</span>
+    <span class="fb y">折叠 / Zero_Force → 积分清零<br><span class="small">gimbal_switch_clear_condition + pid_clear</span></span>
+  </div>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">⑥ 落地清单（Auto_Follow，按顺序）</h4>
+  <table>
+    <thead><tr><th style="width:7%">#</th><th style="width:16%">位置<br><span class="small">gimbal.cpp</span></th><th>改什么</th></tr></thead>
+    <tbody>
+      <tr><td><b>1</b></td><td><code>:1164</code></td><td>目标 <code>(1−rho)·q_s</code> → <b><code>0.0f</code></b>；删掉 1161–1162 的 rho 计算（1153 的保护判断<b>保留</b>）</td></tr>
+      <tr><td><b>2</b></td><td><code>gimbal.h:238</code></td><td>新增 <code>low_pass_filter_class big_yaw_qs_filter;</code></td></tr>
+      <tr><td><b>3</b></td><td><code>:478</code></td><td><code>gimbal.big_yaw_qs_filter.init(<b>1.0f</b>, 0.001f);</code></td></tr>
+      <tr><td><b>4</b></td><td><code>:1466</code></td><td>先喂入再取输出：<br><code>big_yaw_qs_filter.set_now_input(now_val.big_yaw_angle);</code><br><code>big_yaw_qs_filter.low_calculate_callback();</code><br><code>pc_big_yaw_pid.angle.set_now(big_yaw_qs_filter.get_out());</code><br><span class="small">（<code>now_val.big_yaw_angle</code> 在 :658 就是 q_s；<b>只改大yaw 角度环的反馈，小yaw 仍用原始值</b>）</span></td></tr>
+      <tr><td><b>5</b></td><td><code>:521</code></td><td><code>pc_big_yaw_pid.angle.init(<b>3.0f, 2.0f, 0.0f, 0.0f, 3.0f</b>, 10.0f, 0.001f, 0.0f, 0.25f, <b>0.8f</b>, 0.5f, ...)</code><br><span class="small">Kp / Ki / <b>Kd→0</b> / kf / <b>i_out_max</b> / out_max / dt / <b>dead_zone 保持 0</b> / a / <b>b 0.42→0.8</b> / 积分分离阈值</span><br><b>Kd 0.0025 必须归 0</b>（D 提带宽，方向相反）；<b><code>b</code> 从 0.42 提到 0.8</b> 是为了给"变速积分关断"留余量——<code>b=0.42</code> 时误差一旦超过 0.42 积分就永久停摆（<code>pid.cpp:154</code>）</td></tr>
+      <tr><td><b>6</b></td><td><code>:530</code></td><td><code>big_yaw_omega_slope.init(<b>0.025f, 0.025f</b>, Slope_First_REAL);</code>（1→25 rad/s²）</td></tr>
+      <tr><td><b>7</b></td><td><b>Auto 分支</b></td><td><b>不加任何前馈</b>；<code>input_fil_val.yaw_omega</code> 保持不参与</td></tr>
+      <tr><td><b>8</b></td><td><code>:524</code></td><td>折叠环 <code>pc_big_yaw_fold_pid</code> <b>不动</b>（它是世界系折叠环，另一套逻辑）</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note" style="border-left-color:var(--red);background:#241416">
+    <b>⚠️ 只做"低通 + 降 Kp"是<b>不够</b>的，而且会比现状更差。</b><br>
+    仿真条件同上（目标 2.5 rad/s + 1–5 Hz 瞄准微调；q_s 不钳位，以看清结构极限）：
+  </div>
+  <table>
+    <thead><tr><th style="width:42%">做到哪一步</th><th>q_s 均值</th><th>结论</th></tr></thead>
+    <tbody>
+      <tr><td>现状</td><td>2.06</td><td>结构上就不可能（实际会被小yaw 钳在 0.327 → 顶死）</td></tr>
+      <tr><td><b>只做 低通1.0 + 降Kp3</b></td><td style="color:var(--red)"><b>2.51</b></td><td><b>比现状还差</b>——斜坡仍是 1 rad/s²，降 Kp 只是让它更慢</td></tr>
+      <tr><td>＋ 加 Ki2 ＋ imax3</td><td style="color:var(--red)">2.50</td><td>被斜坡锁死，积分再好也没用</td></tr>
+      <tr><td>＋ 目标改 0（斜坡仍 1）</td><td style="color:var(--red)">2.22</td><td>还是被斜坡锁死</td></tr>
+      <tr><td><b>＋ 斜坡 25 ＋ 死区</b>（全套）</td><td style="background:#12201a;color:var(--accent2)"><b>0.048</b></td><td><b>才真正好了</b></td></tr>
+      <tr><td>全套但 <b>Kp 不降</b>（8.85）</td><td>0.124</td><td>能工作，但大yaw 纹波 0.180（是 0.042 的 <b>4 倍</b>）</td></tr>
+      <tr><td>全套但 <b>不加 I</b>（Ki0）</td><td style="color:var(--red)">0.853</td><td><b>根本回不了中</b></td></tr>
+      <tr><td>全套但 <b>不加死区</b></td><td>0.029</td><td><b>反而略好</b>——死区可以不加</td></tr>
+    </tbody>
+  </table>
+
+  <p style="margin-top:14px"><b>逐项"漏掉会怎样"</b></p>
+  <table>
+    <thead><tr><th style="width:6%">#</th><th style="width:28%">改什么</th><th>漏掉会怎样（定量）</th></tr></thead>
+    <tbody>
+      <tr><td><b>1</b></td><td>目标 <code>(1−rho)·q_s</code> → <b>0</b></td><td>误差被 rho 缩小，等效增益只剩 <b>0.25~1 倍</b>，中位附近特别软</td></tr>
+      <tr><td><b>2</b></td><td>q_s 反馈低通 <b>1.0 Hz</b></td><td>1–5 Hz 瞄准微调直接进 Kp → 大yaw 纹波 0.042 → <b>0.18~0.21</b></td></tr>
+      <tr><td><b>3</b></td><td><b>降 Kp</b> 8.85 → 3.0</td><td>大yaw 纹波 <b>0.042 → 0.180（×4）</b>，开始与小yaw 抢活</td></tr>
+      <tr><td><b>4</b></td><td><b>加 Ki</b> 0 → 2.0</td><td>q_s 均值 <b>0.048 → 0.853</b>，<b>根本回不了中</b>（纯 P 永远有静差）</td></tr>
+      <tr><td><b>5</b></td><td><b><code>i_out_max</code></b> 0.5 → 3.0</td><td>积分被钳在 0.5 → 稳态 q_s = (2.5−0.5)/3 = <b>0.667 rad</b>，<b>直接超左限位</b></td></tr>
+      <tr><td><b>6</b></td><td><b>斜坡</b> 1 → 25 rad/s²</td><td style="color:var(--red)"><b>最致命</b>：q_s 均值 2.5 rad；<b>其他 5 项全做也救不回来</b></td></tr>
+      <tr><td>7</td><td>死区 <code>dead_zone</code> <span class="tag t1">可选</span></td><td>Auto 里<b>保持 0 更好</b>：不加反而略好（均值 0.048 → 0.029）；低通已承担抗微抖，死区只带来约 0.01 rad 回差。<br><span class="small">（Manual 不同——摇杆噪声需要 0.02 死区）</span></td></tr>
+    </tbody>
+  </table>
+
+  <div class="note" style="border-left-color:var(--accent2);background:#12201a">
+    <b>关于"把大yaw 当前角度改成小yaw 相对零位角"——不用改，它本来就是。</b><br>
+    <code>gimbal.cpp:658</code>：<code>now_val.big_yaw_angle = small_yaw_motor.get_total_angle() − SMALL_YAW_MOTOR_MID_ANGLE</code><br>
+    —— 这<b>就是</b> q_s（小yaw 相对中位/零位置的偏移）。<b>658 行保持原样，不要动。</b><br>
+    唯一要做的只是<b>在 Auto 的角度环 <code>set_now</code> 之前插一级低通</b>：<br>
+    <code>:1466</code> → <code>pc_big_yaw_pid.angle.set_now(big_yaw_qs_filter.get_out())</code>
+  </div>
+
+  <div class="note">
+    <b>调参余地（保持滤波器与外环的比例关系）</b><br>
+    改 Kp 时，<code>f<sub>LP</sub></code> 要跟着改 ≈ <b>2 × Kp/(2π)</b>：<br>
+    · Kp 2.5 → f<sub>LP</sub> 0.8 Hz &nbsp;· Kp 3.0 → f<sub>LP</sub> 1.0 Hz &nbsp;· Kp 4.0 → f<sub>LP</sub> 1.3 Hz<br>
+    <span style="color:var(--red)">反例：Kp 1.5 配 0.6 Hz 二阶 → 失稳</span>（因为二阶滤波器相位滞后更大，相当于 f<sub>LP</sub> 被打了对折）
+  </div>
+
+  <div class="note ok">
+    <b>验收标准（Auto）</b><br>
+    ① 目标静止：大yaw 电流平直，无 1–5 Hz 纹波；<br>
+    ② 目标匀速 2.5 rad/s 横移：q_s 均值 ≈ 0，<b>左右两侧都不碰限位</b>；<br>
+    ③ 让目标做 ±0.02 rad、1–5 Hz 摆动：<b>只有小yaw 在动，大yaw 几乎不动</b>（转速纹波 &lt; 0.05 rad/s）；<br>
+    ④ 急起急停：无 1–3 Hz 摆动，q_s 峰值 &lt; 0.15；<br>
+    ⑤ 折叠 ↔ 展开、切模式：无跳变（积分已清零）。
+  </div>
+
+  <div class="note" style="border-left-color:var(--accent);background:#141c26">
+    <b>⑦ 还剩一个结构性问题（第二阶段）</b><br>
+    <code>now_val.big_yaw_omega = imu_data-&gt;gyro[2]</code>（:650）是<b>头部世界角速度 = 转子角速度 + 小yaw 关节角速度</b>。内环带宽约 2.6 Hz，<b>正好覆盖小yaw 的 1–5 Hz 频段</b>——所以小yaw 抖动会以"内环扰动"的形式进大yaw，产生约 ±0.82 N·m 的反向力矩（纯发热）。<br>
+    <b>根治：</b>内环反馈换成转子速率 <code>gyro[2] − 小yaw关节角速度</code>（<code>small_yaw_motor.get_now_omega()</code>）。<br>
+    ⚠️ 需要先确认两轴严格平行、符号与减速比方向一致，<b>必须实车逐步验证</b>。做完 ⑥ 再动这一条。
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h3 id="s310" style="font-size:17px;margin:36px 0 10px;padding-left:10px;border-left:4px solid var(--accent);color:#fff">3.10 Manual 模式的大yaw 前馈怎么加（具体到行）</h3>
+<div class="panel">
+  <div class="note ok" style="font-size:14px">
+    <b>Manual 和 Auto 在这里是相反的：Manual 的前馈<b>该加</b>，Auto 的<b>不该加</b>。</b><br>
+    因为 Manual 的参考是<b>摇杆</b>——人手信号的带宽 0.5–2 Hz，没有 1–5 Hz 瞄准微调，所以前馈不会把脏东西带进大yaw。
+  </div>
+
+  <h4 style="color:var(--accent);margin:6px 0 6px">① 前馈源就在 :931，不用新算</h4>
+  <div class="formula" style="line-height:1.9">
+gimbal.cpp:931<br>
+<span class="dim">float</span> yaw_angle_increment = dead_constrain(crsf-&gt;get_left_y(), −1, 1, <b>0.065</b>) × SMALL_YAW_ANGLE_INCREMENT_RATION;<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="dim">└ 0.0025 rad/周期</span><br><br>
+期望头部角速度 = 增量 / 周期 = 0.0025 × 1000 = <span class="hl2">2.5 rad/s（满杆）</span>
+  </div>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">② 六处改动（已按你当前代码的实际命名/行号对齐）</h4>
+  <table>
+    <thead><tr><th style="width:7%">#</th><th style="width:20%">位置</th><th>代码 · 状态</th></tr></thead>
+    <tbody>
+      <tr><td><b>1</b></td><td><code>gimbal.h:146</code></td><td><code>low_pass_filter_class big_yaw_ff_omega;</code>（在 <code>gimbal_ffd_filter_t</code> 里）<br><span class="small" style="color:var(--accent2)">✅ 你已经加好了</span></td></tr>
+      <tr><td><b>2</b></td><td><code>:479</code></td><td><code>gimbal.ffd_filter.big_yaw_ff_omega.init(5.0f, 0.001f);</code><br><span class="small" style="color:var(--accent2)">✅ 已加（5 Hz → τ=32 ms，<b>可用</b>）；想更平滑可改 2.5 Hz（τ=64 ms）</span></td></tr>
+      <tr><td><b>3</b></td><td><code>:936</code> 之后<br><span class="small">Manual 展开态</span></td><td><b>写原始前馈值</b><br><code>gimbal.ffd_val.big_yaw_omega = yaw_angle_increment * 1000.0f;</code><br><span class="small" style="color:var(--red)">❌ 待加 —— 这一步不写，滤波器输入恒为 0</span></td></tr>
+      <tr><td><b>4</b></td><td><code>:773</code> 之后<br><span class="small">gimbal_update_observate</span></td><td><b>滤波三句</b><br><code>gimbal.ffd_filter.big_yaw_ff_omega.set_now_input(gimbal.ffd_val.big_yaw_omega);</code><br><code>gimbal.ffd_filter.big_yaw_ff_omega.low_calculate_callback();</code><br><code>gimbal.ffd_fil_val.big_yaw_omega = gimbal.ffd_filter.big_yaw_ff_omega.get_out();</code><br><span class="small" style="color:var(--red)">❌ 待加 —— 不调 callback，<code>get_out()</code> 永远是 0</span></td></tr>
+      <tr><td><b>5</b></td><td><code>:1365</code></td><td><b>加进速度环目标</b><br><code>gimbal.target_val.big_yaw_omega = basic_math_constrain(</code><br><code>&nbsp;&nbsp;&nbsp;&nbsp;gimbal.ffd_fil_val.big_yaw_omega - gimbal.rc_big_yaw_pid.angle.get_out(), -3.0f, 3.0f);</code><br><span class="small" style="color:var(--red)">❌ 待改</span></td></tr>
+      <tr><td><b>6</b></td><td><code>:835</code> 与 <code>:884</code><br><span class="small">两处 switch_clear</span></td><td><b>切模式/展开折叠时清零</b><br><code>gimbal.ffd_val.big_yaw_omega = 0.0f;</code><br><code>gimbal.ffd_filter.big_yaw_ff_omega.reset(0.0f);</code><br><span class="small" style="color:var(--red)">❌ 待加</span>　<span class="small">:884 是 <code>gimbal_big_pitch_switch_clear()</code> 里 <code>big_yaw_ff_gain = 0</code> 的旁边——展开/折叠也要软起</span></td></tr>
+    </tbody>
+  </table>
+
+  <div class="note" style="border-left-color:var(--accent);background:#141c26">
+    <b>执行顺序已核对：</b><code>gimbal_task</code>（:1778）每周期依次调用<br>
+    <code>update_mode</code>(1787) → <code>update_measure</code>(1790) → <b><code>update_observate</code>(1793, 滤波)</b> → <b><code>control_decision</code>(1796, 写原始值)</b> → <b><code>motor_calculate</code>(1811, 消费)</b><br>
+    → 滤波用的是<b>上一拍</b>的原始值，<b>多滞后 1 ms</b>，可忽略。这也正是现有 <code>small_yaw_ff_omega</code> 的同款时序。
+  </div>
+
+  <div class="note ok">
+    <b>滤波可以放两个地方，都正确（你现在放在 ② 更优）</b>
+  </div>
+  <table>
+    <thead><tr><th style="width:26%">放哪</th><th style="width:22%">延迟</th><th>评价</th></tr></thead>
+    <tbody>
+      <tr><td><code>gimbal_update_observate()</code><br><span class="small">与 <code>small_yaw_ff_omega</code> 一致</span></td><td>1 ms<br><span class="small">（用上一拍输入）</span></td><td>风格统一，但多一拍</td></tr>
+      <tr><td style="background:#12201a"><b><code>gimbal_control_decision()</code></b><br><span class="small">紧跟在 <code>yaw_angle_increment</code> 之后</span></td><td style="background:#12201a"><b>0</b><br><span class="small">（同周期就被消费）</span></td><td style="background:#12201a"><b>推荐</b>：<code>control_decision</code>(1796) 在 <code>motor_calculate</code>(1811) 之前，同拍可用；<br>而且"源→滤波→结果"三句在一处，可读性更好</td></tr>
+    </tbody>
+  </table>
+  <div class="note" style="border-left-color:var(--red);background:#241416">
+    <b>放 <code>control_decision()</code> 的唯一代价：这个 block 在 <code>if (big_pitch_ready)</code> 的 <code>else</code> 分支里，折叠 / Auto / Zero_Force 时<b>根本不会被调用</b>——滤波器状态会冻结在最后一个值。</b><br>
+    所以 <b>switch_clear 里的 <code>reset()</code> 就从"建议"变成"必须"</b>：<br>
+    满杆转 → 切 Auto（状态冻在 2.5）→ 切回 Manual（摇杆已回中）→ 滤波器要从 2.5 衰减到 0，<b>那 32 ms 里前馈一直是 2.5 rad/s 的台阶</b>，正是 <code>big_yaw_ff_gain</code> 渐变当初要消灭的东西。
+  </div>
+
+  <div class="note">
+    <b>滤波这三句具体在做什么（1 kHz、2.5 Hz）</b><br><br>
+    <b>· 三句必须成组、每周期各一次，顺序固定：</b><br>
+    &nbsp;&nbsp;<code>set_now_input(x)</code> → <code>low_calculate_callback()</code> → <code>get_out()</code><br>
+    &nbsp;&nbsp;漏掉 callback → 输出永远不动；<b>重复 callback → 等于把截止频率砍半</b>。<br><br>
+    <b>· 内部就是一个一阶递推</b>（双线性 + 预畸变，<code>general_filter.cpp:117</code>）：<br>
+    &nbsp;&nbsp;<code>y[n] = y[n−1] + b0·((x[n] + x[n−1]) − 2·y[n−1])</code><br>
+    &nbsp;&nbsp;K = tan(π·2.5·0.001) = 0.007854 → b0 = K/(1+K) = <b>0.007793</b> → 每毫秒补掉 <b>1.56%</b> 的差距<br>
+    &nbsp;&nbsp;极点 p = 1−2·b0 = 0.98441 → <b>τ = 63.6 ms</b>（阶跃 63% ≈ 64 ms，95% ≈ 190 ms）<br><br>
+    <b>· 它到底在滤什么？</b>CRSF 摇杆是<b>零阶保持</b>——遥控包 100–250 Hz，而控制跑 1 kHz，所以"<code>增量/周期</code>"算出来的转速是一条<b>台阶</b>（几拍不变再猛地跳一下）。<b>不滤，速度环每秒被台阶敲 100 多次</b>；2.5 Hz 把它压 60 倍以上。<br><br>
+    <b>· 不想加对象也可以手写一行</b>（效果几乎一样）：<br>
+    &nbsp;&nbsp;<code>static float lp = 0.0f; &nbsp; lp += 0.015465f * (ff_raw − lp);</code><br>
+    &nbsp;&nbsp;<span class="small">α = 2π·fc·Ts/(1+2π·fc·Ts) = 0.015465，τ = 64.7 ms。但推荐用类——它带 NaN 保护、定点更稳（<code>general_filter.cpp:108</code>）</span>
+  </div>
+
+  <table>
+    <thead><tr><th style="width:20%">截止频率</th><th>τ</th><th>满杆建立到 95%</th><th>评价</th></tr></thead>
+    <tbody>
+      <tr><td>1.0 Hz</td><td>159 ms</td><td>480 ms</td><td>太慢，Manual 起步会有明显滞后感</td></tr>
+      <tr><td style="background:#12201a"><b>2.5 Hz</b></td><td style="background:#12201a"><b>64 ms</b></td><td style="background:#12201a"><b>190 ms</b></td><td style="background:#12201a"><b>推荐</b></td></tr>
+      <tr><td>5.0 Hz</td><td>32 ms</td><td>96 ms</td><td>去噪不够，遥控台阶会露出来</td></tr>
+      <tr><td>不滤</td><td>0</td><td>0</td><td style="color:var(--red)">台阶直接进速度环 → 嗡嗡声、发热</td></tr>
+    </tbody>
+  </table>
+  <p class="small">
+    <b>为什么 Manual 用 2.5 Hz、旁边的 <code>small_yaw_ff_omega</code> 用 30 Hz？</b><br>
+    30 Hz 那个喂的是<b>内环</b>，用途是<b>抵消扰动</b>——扰动补偿必须快；2.5 Hz 这个喂的是<b>外环指令</b>，用途是<b>把低频动作交给大yaw</b>——指令必须慢。<b>同样叫前馈，带宽差 12 倍。</b>
+  </p>
+
+  <div class="note" style="border-left-color:var(--red);background:#241416">
+    <b>四个容易踩的坑</b><br>
+    <b>① <code>init()</code> 只能放在初始化里</b>（<code>:478</code> 旁），不要放进循环——重复 init 会把滤波器状态清零，输出永远从 0 开始。<br>
+    <b>② <code>set_now_input</code> 必须在 <code>low_calculate_callback</code> 之前</b>，否则算的是上一拍的输入。<br>
+    <b>③ 同一周期只能调一次</b>：放在 <code>gimbal_update_observate()</code> 里，Manual / Auto 共用，<b>不要在两个分支里各调一次</b>。<br>
+    <b>④ 切模式要 <code>reset</code></b>：在 <code>gimbal_switch_clear_condition()</code>（<code>:833</code> 旁）加<br>
+    &nbsp;&nbsp;<code>gimbal.ffd_val.big_yaw_omega = 0.0f;</code> &nbsp;+&nbsp; <code>gimbal.big_yaw_ff_omega_filter.reset(0.0f);</code><br>
+    &nbsp;&nbsp;否则切模式瞬间输出停在旧值 → <b>力矩台阶</b>（正是 <code>big_yaw_ff_gain</code> 渐变当初要解决的问题）。
+  </div>
+
+  <div class="note ok">
+    <b>滤波验证三步</b><br>
+    <b>① 静止</b>：摇杆回中 → <code>ffd_val.big_yaw_omega</code> 与 <code>ffd_fil_val.big_yaw_omega</code> 都应为 0，且<b>不漂移</b>（定点递推应严格保持 0）。<br>
+    <b>② 阶跃</b>：摇杆一步打到底 → 抓 <code>ffd_fil_val.big_yaw_omega</code> 曲线：<b>64 ms 到 1.58 rad/s（63%）</b>，190 ms 到 ≈2.4 rad/s。<br>
+    <b>③ 微动</b>：摇杆在中位附近 ±0.05 来回晃 → 滤波后应几乎为 0；不滤时能看到逐拍跳变。
+  </div>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">③ 为什么加在"速度环目标"，不是加在"力矩"</h4>
+  <p class="small">大yaw 这条线上有<b>两个</b>前馈注入点，<b>别搞混</b>：</p>
+  <table>
+    <thead><tr><th style="width:20%">注入点</th><th style="width:26%">代码位置</th><th style="width:20%">单位</th><th>是谁</th></tr></thead>
+    <tbody>
+      <tr><td style="background:#17324a"><b>速度环目标值</b><br><span class="small">ω_b 指令</span></td><td><code>:1363</code><br><code>target_val.big_yaw_omega</code><br>→ <code>speed.set_target()</code> @:1365</td><td><b>rad/s</b></td><td style="background:#17324a"><b>← 要加的是这个</b><br><span class="small">期望转速前馈</span></td></tr>
+      <tr><td><b>力矩（内环输出）</b></td><td><code>:1370</code><br><code>gimbal_big_yaw_ff_calculate()</code><br>→ <code>set_control_torque()</code></td><td><b>N·m</b></td><td>已有的<b>摩擦前馈</b><br><span class="small">不要动，也不要往里加</span></td></tr>
+    </tbody>
+  </table>
+  <table>
+    <thead><tr><th style="width:26%">原因</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><b>量纲对得上</b></td><td>前馈源是"期望角速度"（rad/s），速度环目标也是 rad/s → <b>直接相加，不用乘任何增益</b></td></tr>
+      <tr><td><b>保持闭环品质</b></td><td>加在速度目标上，内环仍然正常工作（摩擦、饱和、限矩都由它兜住）；加在力矩上等于"开环推一把"，没有闭环修正</td></tr>
+      <tr><td><b>不重复补偿</b></td><td>力矩口已经有摩擦前馈。<b>两路都往力矩上叠，就会重复计算</b>（会造成加速过头）</td></tr>
+      <tr><td><b>意外的好处</b></td><td><code>:1370</code> 的摩擦前馈输入就是 <code>target_val.big_yaw_omega</code> —— 把转速前馈加进去后，<b>摩擦补偿会自动按新的指令转速重新算</b>，不用额外改代码</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    <b>三个注意点</b><br>
+    <b>① 叠加后要限幅</b>：<code>target_val.big_yaw_omega = basic_math_constrain(−angle.get_out() + ffd_fil_val.big_yaw_omega, −3.0f, 3.0f);</code>（满杆 FF 2.5 + 角度环残余，理论上会超）<br>
+    &nbsp;&nbsp;<span class="small">建议同时把角度环的 <code>anti_windup_out_max</code> 从默认 0 改成 <b>3.0f</b>（<code>:507</code> 最后一个参数）—— <code>out_max</code> 是 10.0，PID 内部会以为"还没饱和"，于是积分继续涨；<code>pid.cpp:282</code> 的 <code>tracking_out</code> 正是用这个值做抗饱和判定的</span><br>
+    <b>② 内环是纯 P（Ki=0）</b>：速度环本身有静差，但静差由 <code>:1370</code> 的摩擦前馈补掉了，所以<b>别为了这个去给速度环加 I</b>（会引入新的相位滞后）<br>
+    <b>③ 两处 switch_clear 必须 reset</b>：因为滤波块只在 Manual+展开态被调用，其余模式<b>状态会冻结</b>。<br>
+    &nbsp;&nbsp;<code>:838</code>（切模式）与 <code>:887</code>（展开/折叠）—— 紧跟在 <code>gimbal_big_yaw_ff_clear_output();</code> 后面各加一行：<br>
+    &nbsp;&nbsp;<code>gimbal.ffd_filter.big_yaw_ff_omega.reset(0.0f);</code><br>
+    &nbsp;&nbsp;<span class="small">就这两行，没有别的。<code>reset()</code> 会把 <code>now_input/last_input/now_output/last_output</code> 全置 0（<code>general_filter.cpp:94</code>），下一拍从 0 开始爬。<br>
+    &nbsp;&nbsp;<b>不要 reset <code>small_yaw_ff_omega</code> / <code>chassis_angular</code></b>——它们跟的是连续物理量，清零本身就会造成台阶。</span>
+  </div>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">④ 符号：先只加 FF、不改 PID，用 q_s 判断</h4>
+  <div class="formula" style="line-height:1.9">
+现有 <code>−angle.get_out()</code> 已经把符号处理好了 → <b>ff_rate 直接用正值</b>（与头部转向同向），不要再取反。<br>
+<span class="dim">推导：</span>q_s &gt; 0 → err = 0 − q_s &lt; 0 → out &lt; 0 → <code>−out</code> &gt; 0 → ω_b 指令为正。✓
+  </div>
+  <table>
+    <thead><tr><th style="width:34%">满杆持续转时 q_s 稳态</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><b>≈ 0</b>（从 0.28 降下来）</td><td style="color:var(--accent2)">✅ 符号正确</td></tr>
+      <tr><td><b>比 0.28 更大 / 更快顶限位</b></td><td style="color:var(--red)">❌ 符号反了 → <code>ffd_fil_val.big_yaw_omega</code> 前加负号</td></tr>
+    </tbody>
+  </table>
+  <p class="small">这是最省事的判据：<b>符号错时前馈会"帮着错"，误差翻倍</b>，一眼就能看出来。</p>
+
+  <h4 style="color:var(--accent);margin:24px 0 6px">⑤ Manual 还要配套的 4 项</h4>
+  <table>
+    <thead><tr><th style="width:26%">项</th><th style="width:20%">现在 → 建议</th><th>原因</th></tr></thead>
+    <tbody>
+      <tr><td>外环 <code>Kp</code></td><td>8.85 → <b>4~6</b></td><td>Manual 可以比 Auto（3.0）快，因为不用担心 1–5 Hz</td></tr>
+      <tr><td><code>Ki</code></td><td>0 → <b>2~5</b></td><td>补前馈的模型误差（满杆时 FF 给 2.5，实际需求可能 2.3~2.7）</td></tr>
+      <tr><td><code>i_out_max</code></td><td>0.5 → <b>1.0~1.5</b></td><td><b>有前馈时只需补残差</b>，不用给 3.0（那是 Auto 无前馈时才要的）</td></tr>
+      <tr><td><code>Kd</code> / <code>dead_zone</code></td><td>0.0025 / 0 → <b>0 / 0.02</b></td><td>D 提带宽、放大噪声；死区用来吃摇杆中位抖动（Auto 才不需要死区）</td></tr>
+      <tr><td><b>外环限加速度</b></td><td><b>无</b> → <b>20~30 rad/s²</b></td><td style="color:var(--red)"><b>Manual 目前完全没有斜坡限幅</b>（Auto 有 <code>big_yaw_omega_slope</code>）。可以新增一个 <code>rc_big_yaw_omega_slope</code>，参数 <code>init(0.025f, 0.025f, Slope_First_REAL)</code></td></tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    <b>不要給 Manual 加 q_s 低通。</b><br>
+    Auto 需要低通是因为 q_s 里混着 1–5 Hz；Manual 的 q_s 是干净的人手信号。<br>
+    给 Manual 加 1.0 Hz 低通会额外引入 64 ms 相位滞后，而 Manual 的外环带宽 0.64–0.95 Hz，<b>相位裕度会被吃掉一大块</b>。<b>Manual 靠死区 + 滤波后的前馈就够了。</b>
+  </div>
+
+  <div class="note ok">
+    <b>Manual / Auto 一张表对照</b>
+  </div>
+  <table>
+    <thead><tr><th style="width:26%">项</th><th>Manual</th><th>Auto_Follow</th></tr></thead>
+    <tbody>
+      <tr><td>期望转速前馈</td><td style="color:var(--accent2)"><b>加</b>，2.5 Hz</td><td style="color:var(--red)"><b>不加</b></td></tr>
+      <tr><td>q_s 反馈低通</td><td><b>不加</b></td><td><b>加</b>，1.0 Hz</td></tr>
+      <tr><td><code>Kp</code> / <code>Ki</code></td><td>4~6 / 2~5</td><td>3.0 / 2.0</td></tr>
+      <tr><td><code>i_out_max</code></td><td>1.0~1.5（FF 承担稳态）</td><td>3.0（积分独自承担稳态）</td></tr>
+      <tr><td><code>dead_zone</code></td><td>0.02（摇杆噪声）</td><td>0（低通已替代）</td></tr>
+      <tr><td>限加速度</td><td>20~30 rad/s²（需新增）</td><td>25 rad/s²（:530 提速）</td></tr>
+      <tr><td>角度环目标</td><td><code>0</code>（:958，已经对了）</td><td><code>0</code>（:1164，要改）</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- ============================================================ -->
+<h2>4. 数学：分配律与稳定性</h2>
+<div class="panel">
+<h3>4.1 运动学</h3>
+<div class="formula">
+θ = q_b + q_s        <span class="dim">（头部航向 = 大yaw角 + 小yaw角，忽略底盘自身转动时）</span>
+</div>
+
+<h3>4.2 分配律（对小yaw位移做 PI，输出大yaw速度）</h3>
+<div class="formula">
+ω_b_cmd = <span class="hl2">k_ff · θ̇_ref</span> + <span class="hl">Kp_b · q_s + Ki_b · ∫q_s dt</span>
+</div>
+<p class="small">
+比例项：q_s 偏离中位越多，大yaw转得越快（负反馈回中）。<br>
+积分项：<b>必须有</b>——持续转动时靠它把"平均转速"记住。若只有比例项，稳态需要 q_s = v/Kp_b（例如 2.5/3 ≈ 0.8 rad），早已超出行程。<br>
+前馈项：把期望转速直接送给大yaw（经低通/限幅），让小yaw不必先攒出位移。
+</p>
+
+<h3>4.3 等效为高通滤波</h3>
+<div class="formula">
+q̇_s = θ̇_ref − q̇_b ≈ θ̇_ref − ω_b_cmd
+     ⇒  <span class="hl">q̈_s + Kp_b·q̇_s + Ki_b·q_s = 0</span>   <span class="dim">（带前馈时残差更小）</span>
+</div>
+<p class="small">q_s 只保留 θ_ref 的高频部分，低频/直流由大yaw吸收；截止频率 ≈ √Ki_b（rad/s），须远低于小yaw环带宽、接近大yaw带宽。</p>
+
+<h3>4.4 带宽预算（满杆 2.5 rad/s 起步）</h3>
+<table>
+  <tr><th>大yaw加速度 α_b</th><th>加速到 2.5 rad/s 时间</th><th>小yaw需吸收的位移 ½·v·t</th><th>结论</th></tr>
+  <tr><td>10 rad/s²</td><td>0.25 s</td><td>0.31 rad</td><td>超出中心带，不可行</td></tr>
+  <tr><td>20 rad/s²</td><td>0.125 s</td><td>0.156 rad</td><td>刚好（BAND≈0.2）</td></tr>
+  <tr><td>30 rad/s²</td><td>0.083 s</td><td>0.104 rad</td><td>舒适</td></tr>
+</table>
+
+<h3>4.5 稳态力矩核算（大yaw持续 2.5 rad/s）</h3>
+<div class="formula">
+τ ≈ Fc·tanh(ω/eps) + B·ω ≈ 0.26 + 0.04×2.5 = <span class="hl">0.36 N·m</span>  <span class="dim">≪ 软限 2.1 N·m</span>
+</div>
+</div>
+
+<!-- ============================================================ -->
+<h2>5. 交互仿真：看得见的"频率分工"</h2>
+<div class="panel">
+<p class="small">
+简化模型（概念演示，不是硬件复刻）：头部以 τ=20 ms 的一阶跟随 θ_ref（代表小yaw速度环）；q_s = θ_head − q_b；分配器按 4.2 的公式计算 ω_b，并受限速/限加速度约束。
+</p>
+<div class="controls">
+  <button id="btnRamp" class="on">斜坡 2.5 rad/s</button>
+  <button id="btnStep">阶跃 0.5 rad</button>
+  <button id="btnSine">正弦 0.5 Hz</button>
+  <span style="width:14px"></span>
+  <button id="btnPause">暂停</button>
+  <button id="btnReset">重置</button>
+  <label class="sl"><input type="checkbox" id="cbFF" checked> 前馈</label>
+  <label class="sl"><input type="checkbox" id="cbBand"> 中心带门控</label>
+</div>
+<div class="controls">
+  <label class="sl">Kp_b <input type="range" id="slKp" min="0" max="12" step="0.5" value="4"><span id="vKp" class="mono">4</span></label>
+  <label class="sl">Ki_b <input type="range" id="slKi" min="0" max="40" step="1" value="10"><span id="vKi" class="mono">10</span></label>
+  <label class="sl">α_b <input type="range" id="slAl" min="5" max="60" step="1" value="25"><span id="vAl" class="mono">25</span></label>
+  <label class="sl">前馈增益 <input type="range" id="slFF" min="0" max="1" step="0.05" value="1"><span id="vFF" class="mono">1</span></label>
+  <label class="sl">BAND <input type="range" id="slBand" min="0.05" max="0.30" step="0.01" value="0.15"><span id="vBand" class="mono">0.15</span></label>
+</div>
+
+<div class="legend">
+  <span><i style="background:#8fa3b8"></i>θ_ref 期望</span>
+  <span><i style="background:#7ee081"></i>θ_head 实际</span>
+  <span><i style="background:#4cc2ff"></i>q_b 大yaw</span>
+  <span><i style="background:#ffb454"></i>q_s 小yaw</span>
+</div>
+<canvas id="plotMain" height="260"></canvas>
+<canvas id="plotQs" height="190" style="margin-top:8px"></canvas>
+<div class="readouts">
+  <span>t = <b id="roT">0.0</b> s</span>
+  <span>θ_ref = <b id="roRef">0.00</b></span>
+  <span>q_b = <b id="roQb">0.00</b></span>
+  <span>q_s = <b id="roQs">0.00</b></span>
+  <span>ω_b = <b id="roWb">0.00</b> rad/s</span>
+  <span>max|q_s| = <b id="roMax">0.00</b> rad</span>
+</div>
+<div class="note">
+  观察要点：开前馈时 q_s（橙线）只在起步瞬态短暂出现，随后回到 0；关前馈后 q_s 峰值明显变大、回落更慢——这就是"是否按频率分工"的差别。
+  切换"中心带门控"可以看到：只有 q_s 超出 ±BAND 时分配器才启动（带滞回），但起始会更晚、峰值更大。
+</div>
+</div>
+
+<!-- ============================================================ -->
+<h2>6. 参数建议与验收</h2>
+<div class="grid2">
+<div class="panel">
+<h3>参数建议</h3>
+<table>
+  <tr><th>参数</th><th>建议值</th><th>说明</th></tr>
+  <tr><td>BAND / HYS</td><td>0.15–0.20 / 0.02 rad</td><td>小yaw中心带（滞回）</td></tr>
+  <tr><td>Kp_b</td><td>2–6 s⁻¹</td><td>回中比例</td></tr>
+  <tr><td>Ki_b</td><td>1–10 s⁻²</td><td>跟随平均转速（必需）</td></tr>
+  <tr><td>k_ff</td><td>0.8–1.0</td><td>期望转速前馈（Manual杆量/Auto ff_yaw_w）</td></tr>
+  <tr><td>ω_b_max</td><td>≥ 2.5–3.0 rad/s</td><td>不低于最大持续杆量速率</td></tr>
+  <tr><td>α_b_max</td><td>20–30 rad/s²</td><td>越大全速段越快，但要控反力矩/电流</td></tr>
+</table>
+</div>
+<div class="panel">
+<h3>前置修复（不做则分配不成立）</h3>
+<ul class="small" style="line-height:1.8">
+  <li><code>now_val.big_yaw_angle</code>：若采用“电机角位置内环”，需恢复真实大yaw角（gimbal.cpp:658）；若采用推荐的“世界系/速率”方案，658 保持 q_s（外环反馈），内环用转子世界转速 + 底盘前馈（见 3.2）</li>
+  <li>大yaw速度反馈用自身相对转速（<code>big_yaw_motor.get_now_omega()</code>），否则小yaw动作会耦合进大yaw环</li>
+  <li>小yaw速度参考已减大yaw转速前馈（现有通道），确认符号/坐标一致</li>
+  <li>大yaw摩擦前馈/增益渐变保持启用；折叠流程前小yaw回中</li>
+</ul>
+</div>
+</div>
+
+<div class="panel">
+<h3>验收清单</h3>
+<table>
+  <tr><th>测试</th><th>判据</th></tr>
+  <tr><td>满杆左右各持续 2 s</td><td>q_s ≤ ±0.2 rad；头部速率维持 2.5 rad/s；大yaw电流/温度正常</td></tr>
+  <tr><td>满杆急停急起</td><td>q_s 峰值 ≤ 0.2 rad；无两轴振荡</td></tr>
+  <tr><td>自瞄 ±30° / ±60° 目标</td><td>大yaw接力、头部到位；小yaw回中；无饱和</td></tr>
+  <tr><td>扫描</td><td>大yaw扫频 + 小yaw对称小摆；端点不触限</td></tr>
+  <tr><td>切模式 / 展开折叠</td><td>大yaw目标无跳变；小yaw回 0 后折叠</td></tr>
+  <tr><td>底盘旋转</td><td>大yaw前馈抵消底盘转速，小yaw不被拖动</td></tr>
+</table>
+</div>
+
+<p class="sub" style="margin-top:26px">说明：本页是方案演示与原理说明，不涉及飞控/云台源码修改。</p>
+</div>
+
+<script>
+(function(){
+  // ---------- 仿真状态 ----------
+  const P = { Kp:4, Ki:10, kff:1.0, alpha:25, band:0.15, hys:0.02, useFF:true, useBand:false, wmax:3.0, tauF:0.02 };
+  const dt = 0.001;
+  const RUN_T = 6.0;
+  let sim = null;
+
+  function reset(){
+    sim = { t:0, thRef:0, thHead:0, qb:0, wb:0, integ:0, wff:0,
+            maxQs:0, samples:[], running:true, paused:false, profile:'ramp' };
+    lastSampleT = -1;
+    drawAll();
+  }
+
+  let lastSampleT = -1;
+
+  // 期望参考（返回本步角速度；thRef 由积分得到；阶跃直接设位置）
+  function refRate(s, t){
+    if (s.profile === 'ramp'){
+      if (t >= 0.2 && t < 2.2) return 2.5;
+      return 0;
+    }
+    if (s.profile === 'step'){
+      if (!s.stepped && t >= 0.2){ s.thRef = 0.5; s.stepped = true; }
+      return 0;
+    }
+    if (s.profile === 'sine'){
+      const T = 1/0.5;
+      return (t < 0.2) ? 0 : 0.4*2*Math.PI*0.5*Math.cos(2*Math.PI*0.5*(t-0.2));
+    }
+    return 0;
+  }
+  function refPosition(s, t){
+    if (s.profile === 'sine'){
+      return (t < 0.2) ? 0 : 0.4*Math.sin(2*Math.PI*0.5*(t-0.2));
+    }
+    return null; // ramp/step 用积分/直接赋值
+  }
+
+  function stepSim(){
+    const s = sim;
+    const r = refRate(s, s.t);
+    const pos = refPosition(s, s.t);
+    if (pos !== null) { s.thRef = pos; }
+    else if (s.profile !== 'step') { s.thRef += r * dt; }
+
+    // 头部一阶跟随（代表小yaw速度环带宽）
+    const aF = 1 - Math.exp(-dt / P.tauF);
+    s.thHead += aF * (s.thRef - s.thHead);
+
+    // 大yaw转速前馈（低通，模拟执行器带宽）
+    const aFF = 1 - Math.exp(-dt / 0.05);
+    s.wff += aFF * (r - s.wff);
+
+    // 小yaw位移
+    const qs = s.thHead - s.qb;
+
+    // 分配器
+    let active = true;
+    if (P.useBand){
+      if (Math.abs(qs) > P.band) s.bandActive = true;
+      else if (Math.abs(qs) < P.band - P.hys) s.bandActive = false;
+      active = !!s.bandActive;
+    }
+    let wcmd = P.useFF ? P.kff * s.wff : 0;
+    if (active){
+      if (Math.abs(qs) > 0.004) s.integ += qs * dt;   // 小死区防积分漂移
+      wcmd += P.Kp * qs + P.Ki * s.integ;
+    }
+    wcmd = Math.max(-P.wmax, Math.min(P.wmax, wcmd));
+
+    // 加速度限幅
+    const dw = Math.max(-P.alpha*dt, Math.min(P.alpha*dt, wcmd - s.wb));
+    s.wb += dw;
+    s.qb += s.wb * dt;
+
+    // 采样
+    if (s.t - lastSampleT >= 0.01){
+      lastSampleT = s.t;
+      s.samples.push({t:s.t, ref:s.thRef, head:s.thHead, qb:s.qb, qs:qs});
+      if (s.samples.length > 900) s.samples.shift();
+    }
+    s.maxQs = Math.max(s.maxQs, Math.abs(qs));
+    s.t += dt;
+    if (s.t > RUN_T) { reset(); sim.running = true; }
+  }
+
+  // ---------- 绘图 ----------
+  const cM = document.getElementById('plotMain');
+  const cQ = document.getElementById('plotQs');
+  const dpr = window.devicePixelRatio || 1;
+
+  function fit(c){
+    const w = c.clientWidth, h = c.clientHeight || parseInt(c.getAttribute('height'));
+    if (c.width !== Math.floor(w*dpr) || c.height !== Math.floor(h*dpr)){
+      c.width = Math.floor(w*dpr); c.height = Math.floor(h*dpr);
+    }
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    return {ctx, w, h};
+  }
+
+  function axes(ctx, w, h, ymin, ymax, label){
+    ctx.clearRect(0,0,w,h);
+    ctx.fillStyle = '#101820';
+    ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle = '#26323f';
+    ctx.lineWidth = 1;
+    for (let i=0;i<=4;i++){
+      const y = 18 + (h-36)*i/4;
+      ctx.beginPath(); ctx.moveTo(46,y); ctx.lineTo(w-10,y); ctx.stroke();
+      const val = ymax - (ymax-ymin)*i/4;
+      ctx.fillStyle = '#5b6d80'; ctx.font = '11px Consolas';
+      ctx.textAlign = 'right'; ctx.fillText(val.toFixed(2), 42, y+4);
+    }
+    ctx.fillStyle = '#5b6d80'; ctx.textAlign = 'left';
+    ctx.fillText(label, 50, 14);
+  }
+
+  const T_WIN = RUN_T;
+  function mapX(t, w){ return 46 + (w-56) * (t / T_WIN); }
+  function mapY(v, h, ymin, ymax){ return 18 + (h-36) * (1 - (v-ymin)/(ymax-ymin)); }
+
+  function drawAll(){
+    if (!sim) return;
+    // 主图
+    {
+      const {ctx, w, h} = fit(cM);
+      const ymax = 6.0, ymin = -0.5;
+      axes(ctx, w, h, ymin, ymax, '角度 (rad)');
+      if (sim.samples.length > 1){
+        const draw = (key, color, width, dash) => {
+          ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width;
+          if (dash) ctx.setLineDash(dash);
+          ctx.beginPath();
+          sim.samples.forEach((p,i)=>{
+            const x = mapX(p.t,w), y = mapY(p[key],h,ymin,ymax);
+            i? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+          });
+          ctx.stroke(); ctx.restore();
+        };
+        draw('ref',  '#8fa3b8', 1.4, [5,4]);
+        draw('head', '#7ee081', 1.8, null);
+        draw('qb',   '#4cc2ff', 2.0, null);
+      }
+    }
+    // q_s 图
+    {
+      const {ctx, w, h} = fit(cQ);
+      const ymax = 0.35, ymin = -0.35;
+      axes(ctx, w, h, ymin, ymax, '小yaw位移 q_s (rad)');
+      // 中心带
+      if (P.useBand){
+        ctx.fillStyle = 'rgba(126,224,129,0.06)';
+        const y1 = mapY(P.band, h, ymin, ymax);
+        const y2 = mapY(-P.band, h, ymin, ymax);
+        ctx.fillRect(46, y1, w-56, y2-y1);
+        ctx.strokeStyle = 'rgba(126,224,129,0.35)';
+        ctx.setLineDash([4,4]);
+        ctx.beginPath(); ctx.moveTo(46,y1); ctx.lineTo(w-10,y1);
+        ctx.moveTo(46,y2); ctx.lineTo(w-10,y2); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      // 零线
+      ctx.strokeStyle = '#2c3a4a';
+      const y0 = mapY(0,h,ymin,ymax);
+      ctx.beginPath(); ctx.moveTo(46,y0); ctx.lineTo(w-10,y0); ctx.stroke();
+
+      if (sim.samples.length > 1){
+        ctx.strokeStyle = '#ffb454'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        sim.samples.forEach((p,i)=>{
+          const x = mapX(p.t,w), y = mapY(p.qs,h,ymin,ymax);
+          i ? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+        });
+        ctx.stroke();
+      }
+    }
+    // 读数
+    const s = sim.samples.length ? sim.samples[sim.samples.length-1] : {qs:0};
+    document.getElementById('roT').textContent = sim.t.toFixed(2);
+    document.getElementById('roRef').textContent = sim.thRef.toFixed(2);
+    document.getElementById('roQb').textContent = sim.qb.toFixed(2);
+    document.getElementById('roQs').textContent = (sim.thHead - sim.qb).toFixed(3);
+    document.getElementById('roWb').textContent = sim.wb.toFixed(2);
+    document.getElementById('roMax').textContent = sim.maxQs.toFixed(3);
+  }
+
+  // ---------- 动画 ----------
+  let last = performance.now();
+  function loop(now){
+    if (sim && !sim.paused){
+      const realDt = Math.min(0.05, (now - last) / 1000);
+      // 每帧推进约 2× 实时（更好观察），以 1ms 子步
+      let advance = realDt * 1.2;
+      while (advance > 0){ stepSim(); advance -= dt; }
+      drawAll();
+    }
+    last = now;
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- 控件 ----------
+  const $ = id => document.getElementById(id);
+  function setProfile(p, btn){
+    sim.profile = p; sim.stepped = false; reset(); sim.profile = p; sim.stepped = false;
+    ['btnRamp','btnStep','btnSine'].forEach(id=>$(id).classList.remove('on'));
+    btn.classList.add('on');
+  }
+  $('btnRamp').onclick = e => setProfile('ramp', e.target);
+  $('btnStep').onclick = e => setProfile('step', e.target);
+  $('btnSine').onclick = e => setProfile('sine', e.target);
+  $('btnReset').onclick = () => { const p = sim.profile; reset(); sim.profile = p; };
+  $('btnPause').onclick = e => { sim.paused = !sim.paused; e.target.textContent = sim.paused ? '继续' : '暂停'; };
+
+  const bind = (id, key, fmt) => {
+    const el = $(id), out = $('v' + id.slice(2));
+    el.oninput = () => { P[key] = parseFloat(el.value); out.textContent = fmt ? fmt(P[key]) : el.value; drawAll(); };
+  };
+  bind('slKp','Kp'); bind('slKi','Ki'); bind('slAl','alpha'); bind('slFF','kff');
+  bind('slBand','band', v=>v.toFixed(2));
+  $('cbFF').onchange = e => { P.useFF = e.target.checked; drawAll(); };
+  $('cbBand').onchange = e => { P.useBand = e.target.checked; drawAll(); };
+
+  reset();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

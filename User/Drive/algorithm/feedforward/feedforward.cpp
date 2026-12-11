@@ -184,6 +184,18 @@ void feedforward_tracker_update(feedforward_tracker_t *tracker, const float &tar
 }
 
 /**
+ * @brief 清除前馈输出
+ * @param output 前馈输出结构体指针
+ */
+void feedforward_output_reset(feedforward_output_t *output)
+{
+    if (output == NULL) return;
+    output->dynamic_nm = 0.0f;
+    output->gravity_nm = 0.0f;
+    output->total_nm = 0.0f;
+}
+
+/**
  * @brief 计算单轴力矩前馈
  */
 void feedforward_calculate(const feedforward_param_t *param,
