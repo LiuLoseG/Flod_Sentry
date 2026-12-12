@@ -49,6 +49,7 @@ typedef struct
     float big_yaw_angle;
     float small_yaw_angle;
     float vision_gyr_z;
+    uint8_t big_pitch_state;  // 大pitch轴状态
 } gimbal_decision_source_t;
 
 /*-----------------------------机器人决策状态机------------------------------------*/
@@ -143,9 +144,18 @@ public:
 
     // PC到MCU的自瞄视觉数据传输类对象
     pc_to_mcu_vision_class pc_to_mcu_aim;
+
+    // MCU到PC的导航视觉数据传输类对象
+    mcu_to_pc_navigation_class mcu_to_pc_nav;
+
+    // PC到MCU的导航视觉数据传输类对象
+    pc_to_mcu_navigation_class pc_to_mcu_nav;
     
     // CAN板间通讯类对象
     can_board_communication_class can_board_communication; 
+
+    // 板间通讯数据新鲜度阈值
+    const uint32_t Can_Board_Fresh_Time = 100; // 单位: ms
 
     inline float get_heat_maximum() const; // 获取热量上限
 

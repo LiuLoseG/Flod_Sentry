@@ -59,7 +59,8 @@ typedef enum
     Gimbal_Auto_Disable = 0,        // 自瞄关闭
     Gimbal_Auto_Follow = 1,         // 自瞄跟随 
     Gimbal_Auto_Scan = 2,           // 自瞄扫描
-} gimbal_mode_e;
+} gimbal_auto_mode_e;
+
 
 /**
  * @brief 大pitch电机状态
@@ -260,6 +261,7 @@ typedef struct
 
     float big_yaw_rho; // 大yaw跟随小yaw的趋近率
     slope_class big_yaw_omega_slope; // 大yaw展开态角速度斜坡规划器
+    slope_class big_yaw_fold_omega_slope; // 大yaw折叠态角速度斜坡规划器
 
 /*------------------------------------控制器低通滤波器---------------------------------------------*/
     // 云台自瞄低通滤波器对象
@@ -344,8 +346,9 @@ typedef struct
     gimbal_method_e now_method; // 云台控制方式
     gimbal_method_e last_method; // 云台上一次控制方式, 用于检测模式切换
 
-    gimbal_mode_e now_mode; // 云台当前控制模式
-    gimbal_mode_e last_mode; // 云台上次控制模式
+    gimbal_auto_mode_e now_mode; // 云台当前控制模式
+    gimbal_auto_mode_e last_mode; // 云台上次控制模式
+
 
     bool control_ready; // 云台任务自检
 

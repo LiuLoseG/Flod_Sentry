@@ -250,7 +250,7 @@ void can_board_communication_class::alive_check(void)
     if (flag == pre_flag)
     {
         // 没有新数据接收，板间通讯异常
-        board_communication_status = Board_Communication_Status_Disable;
+        board_connection_status = Board_Connection_Status_Disable;
         chassis_vx = 0.0f;  // 底盘vx方向的速度归零
         chassis_vy = 0.0f;  // 底盘vy方向的速度归零
         chassis_vw = 0.0f;  // 底盘旋转角速度归零
@@ -259,7 +259,7 @@ void can_board_communication_class::alive_check(void)
     else
     {
         // 有新数据接收，板间通讯正常
-        board_communication_status = Board_Communication_Status_Enable;
+        board_connection_status = Board_Connection_Status_Enable;
     }
 
     pre_flag = flag;

@@ -34,6 +34,24 @@ typedef enum
 } chassis_control_method_e;
 
 /**
+ * @brief 导航控制超级电容开关
+ */
+typedef enum
+{
+    PC_Super_Capacitor_Disable = 0x00, // 超级电容关闭
+    PC_Super_Capacitor_Enable = 0x10,  // 超级电容开启
+} pc_super_capacitor_e;
+
+/**
+ * @brief 导航控制云台折叠状态
+ */
+typedef enum
+{
+    PC_Gimbal_Folded = 0x00,   // 云台折叠
+    PC_Gimbal_Unfolded = 0x01, // 云台展开
+} pc_fold_state_e;
+
+/**
  * @brief 自瞄视觉数据结构体(PC -> MCU, cmd_id 0x11)
  * @retval typedef struct: 
  */
@@ -50,23 +68,6 @@ typedef struct __attribute__((__packed__))
     float feedforward_pitch_omega;
     float feedforward_pitch_accelerate;
 } auto_aim_data_t;
-
-/**
- * @brief 底盘导航状态数据结构体(MCU -> PC, cmd_id 0x02)
- * @note 大yaw坐标系, x向前为正, y向左为正, 逆时针旋转为正
- */
-typedef struct __attribute__((__packed__))
-{
-    // 底盘轮速里程计vx(单位: m/s)
-    float chassis_vx;
-    // 底盘轮速里程计vy(单位: m/s)
-    float chassis_vy;
-    // 底盘轮速里程计vw(单位: rad/s)
-    float chassis_vw;
-    // 底盘状态: 高4位 0x00 失能(不受控) / 0x10 使能(受PC数据控制)
-    //           低4位 0x00 云台展开 / 0x01 云台折叠
-    uint8_t car_state;
-} chassis_navigation_state_data_t;
 
 /**
  * @brief 导航控制数据结构体(PC -> MCU, cmd_id 0x12)
@@ -102,9 +103,7 @@ public:
     inline void get_time_stamp(uint32_t &__time_stamp) const;
 
     inline void set_cmd_id(const uint8_t &__cmd_id);
-
     inline void set_data_len(const uint8_t &__data_len);
-
     inline void set_transmit_frequency(const uint16_t &__transmit_frequency);
 
     inline void enemy_color_data_update(const uint8_t &__enemy_color);
@@ -152,6 +151,8 @@ class pc_to_mcu_vision_class
 {
 public:
 
+    void init(const uint8_t &__cmd_id = 0x11, const uint8_t &__data_len = 5);
+
     inline PC_Connection_Status_t get_status() const;
 
     // 解包后的数据读取
@@ -166,14 +167,10 @@ public:
 
     inline uint8_t get_cmd_id() const;
 
-    void init(const uint8_t &__cmd_id = 0x11, const uint8_t &__data_len = 5);
-    
     inline void set_cmd_id(const uint8_t &__cmd_id);
-
     inline void set_data_len(const uint8_t &__data_len);
 
     void alive_check();
-
     void data_unpack(const uint8_t *sof_address);
 
 protected:
@@ -218,13 +215,10 @@ public:
     inline void get_time_stamp(uint32_t &__time_stamp) const;
 
     inline void set_cmd_id(const uint8_t &__cmd_id);
-
     inline void set_data_len(const uint8_t &__data_len);
-
     inline void set_transmit_frequency(const uint16_t &__transmit_frequency);
 
     inline void chassis_state_update(const uint8_t &__chassis_state);
-
     void chassis_odometry_data_update(const float &__chassis_vx, const float &__chassis_vy, const float &__chassis_vw);
 
     void transmit_data(void);
@@ -244,11 +238,14 @@ protected:
     uint32_t time_stamp = 0; 
 
     // 底盘轮速里程计速度(大yaw坐标系, x向前为正, y向左为正, 逆时针旋转为正)
+    // 底盘轮速里程计vx(单位: m/s)
     float chassis_vx = 0.0f;
+    // 底盘轮速里程计vy(单位: m/s)
     float chassis_vy = 0.0f;
+    // 底盘轮速里程计vw(单位: rad/s)
     float chassis_vw = 0.0f;
 
-    // 底盘状态(高4位: 失能/使能, 低4位: 云台展开/折叠)
+    // 高4位: 0x00 失能 / 0x10 遥控器控制 / 0x20 导航控制, 低4位: 0x02 云台pitch展开 / 0x01 云台折叠展开过程 / 0x00 云台折叠
     uint8_t chassis_state = 0;
 };
 
@@ -259,20 +256,21 @@ class pc_to_mcu_navigation_class
 {
 public:
 
+    void init(const uint8_t &__cmd_id = 0x12, const uint8_t &__data_len = 18);
+
+    inline uint8_t get_cmd_id() const;
+
+    inline PC_Connection_Status_t get_status() const;
+
     // 解包后的数据读取
     inline float get_target_vx() const;
     inline float get_target_vy() const;
     inline float get_target_vw() const;
     inline float get_target_big_yaw() const;
 
-    inline uint8_t get_mode_status() const;
-    inline uint8_t get_chassis_control_method() const;
-
-    inline uint8_t get_cmd_id() const;
-
-    inline PC_Connection_Status_t get_status() const;
-
-    void init(const uint8_t &__cmd_id = 0x12, const uint8_t &__data_len = 18);
+    inline chassis_control_method_e get_chassis_control_method() const;
+    inline pc_super_capacitor_e get_super_capacitor_status() const;
+    inline pc_fold_state_e get_nav_fold_state() const;
 
     inline void set_cmd_id(const uint8_t &__cmd_id);
 
@@ -302,11 +300,19 @@ protected:
     // 解包后的导航结构体
     auto_move_data_t rx_data;
 
+    // 解包后底盘的控制模式
+    chassis_control_method_e chassis_control_method = Chassis_Control_Method_No_Force;
+
+    // 解包后超级电容状态
+    pc_super_capacitor_e super_capacitor_status = PC_Super_Capacitor_Disable;
+    // 解包后云台折叠状态
+    pc_fold_state_e chassis_nav_gimbal_state = PC_Gimbal_Folded;
+
     // 解包后的控制目标
     float now_target_vx = 0.0f;
     float now_target_vy = 0.0f;
     float now_target_vw = 0.0f;
-    float now_target_big_yaw = 0.0f;
+    float now_target_big_yaw = 0.0f;    // 目标大yaw角速度(rad/s), 只有云台折叠状态下才交给导航控制
 };
 
 /**
@@ -488,7 +494,7 @@ inline void mcu_to_pc_navigation_class::set_transmit_frequency(const uint16_t &_
 
 /**
  * @brief 设置MCU到PC的导航数据传输类的底盘状态
- * @param __chassis_state 高4位: 0x00 失能 / 0x10 使能, 低4位: 0x00 云台展开 / 0x01 云台折叠
+ * @param __chassis_state 高4位: 0x00 失能 / 0x10 遥控器控制 / 0x20 导航控制, 低4位: 0x02 云台pitch展开 / 0x01 云台折叠展开过程 / 0x00 云台折叠
  */
 inline void mcu_to_pc_navigation_class::chassis_state_update(const uint8_t &__chassis_state)
 {
@@ -568,19 +574,28 @@ inline float pc_to_mcu_navigation_class::get_target_big_yaw() const
 }
 
 /**
- * @brief 获取PC到MCU的导航数据传输类的模式状态
- * @retval uint8_t: 高4位超级电容开关, 低4位云台折叠状态
+ * @brief 获取PC到MCU的导航数据传输类的底盘控制方式
+ * @retval chassis_control_method_e: 解包时已校验, 非法值返回无力模式
  */
-inline uint8_t pc_to_mcu_navigation_class::get_mode_status() const
+inline chassis_control_method_e pc_to_mcu_navigation_class::get_chassis_control_method() const
 {
-    return rx_data.mode_status;
+    return chassis_control_method;
 }
 
 /**
- * @brief 获取PC到MCU的导航数据传输类的底盘控制方式
- * @retval uint8_t: 见 chassis_control_method_e
+ * @brief 获取PC到MCU的导航数据传输类的超级电容开关状态
+ * @retval pc_super_capacitor_e: 解包时已校验, 非法值返回关闭
  */
-inline uint8_t pc_to_mcu_navigation_class::get_chassis_control_method() const
+inline pc_super_capacitor_e pc_to_mcu_navigation_class::get_super_capacitor_status() const
 {
-    return rx_data.chassis_control_method;
+    return super_capacitor_status;
+}
+
+/**
+ * @brief 获取PC到MCU的导航数据传输类的云台折叠状态
+ * @retval pc_fold_state_e: 解包时已校验, 非法值返回折叠
+ */
+inline pc_fold_state_e pc_to_mcu_navigation_class::get_nav_fold_state() const
+{
+    return chassis_nav_gimbal_state;
 }

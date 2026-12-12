@@ -18,9 +18,9 @@
  */
 typedef enum
 {
-    Board_Communication_Status_Disable = 0,
-    Board_Communication_Status_Enable = 1,
-} board_communication_status_e;
+    Board_Connection_Status_Disable = 0,
+    Board_Connection_Status_Enable = 1,
+} board_connection_status_e;
 
 /**
  * @brief 云台发送给底盘的数据结构体
@@ -60,7 +60,7 @@ public:
     void init(const FDCAN_HandleTypeDef *hcan, const uint16_t &__can_id = 0x16, const uint16_t &__master_id = 0x6, const uint16_t &__transmit_frequency = 1000);
 
     // 获取板间通讯状态(在线/离线)
-    inline board_communication_status_e get_status() const;
+    inline board_connection_status_e get_status() const;
 /*--------------------------------------------------设置板间通讯参数----------------------------------------------------*/
     inline uint16_t get_can_id(void) const;
     inline uint16_t get_master_id(void) const;
@@ -150,7 +150,7 @@ protected:
     uint32_t pre_flag = 0;
 
     // 板间通讯状态
-    board_communication_status_e board_communication_status = Board_Communication_Status_Disable;  
+    board_connection_status_e board_connection_status = Board_Connection_Status_Disable;  
 
     // 输出量
 
@@ -209,11 +209,11 @@ protected:
 /**
  * @brief 获取can板间通讯类的板间通讯状态
  * @note 检查板间通讯是否正常, 如果没有新数据接收，则认为板间通讯异常。
- * @retval board_communication_status_e: 板间通讯状态
+ * @retval board_connection_status_e: 板间通讯状态
  */
-inline board_communication_status_e can_board_communication_class::get_status() const
+inline board_connection_status_e can_board_communication_class::get_status() const
 {
-    return board_communication_status;
+    return board_connection_status;
 }
 
 /**

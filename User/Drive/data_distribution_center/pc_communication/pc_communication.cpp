@@ -273,6 +273,10 @@ void pc_to_mcu_navigation_class::init(const uint8_t &__cmd_id, const uint8_t &__
     // 解包数据清零
     memset(&rx_data, 0, sizeof(auto_move_data_t));
 
+    chassis_control_method = Chassis_Control_Method_No_Force;
+    super_capacitor_status = PC_Super_Capacitor_Disable;
+    chassis_nav_gimbal_state = PC_Gimbal_Folded;
+
     now_target_vx = 0.0f;
     now_target_vy = 0.0f;
     now_target_vw = 0.0f;
@@ -294,10 +298,13 @@ void pc_to_mcu_navigation_class::alive_check()
     if (flag == pre_flag)
     {
         communication_state = PC_Connection_Status_Disable;
-        rx_data.chassis_control_method = Chassis_Control_Method_No_Force;
+        chassis_control_method = Chassis_Control_Method_No_Force;
+        super_capacitor_status = PC_Super_Capacitor_Disable;
+        chassis_nav_gimbal_state = PC_Gimbal_Folded;
         now_target_vx = 0.0f;
         now_target_vy = 0.0f;
         now_target_vw = 0.0f;
+        now_target_big_yaw = 0.0f;
     }
 
     else
@@ -325,12 +332,21 @@ void pc_to_mcu_navigation_class::data_unpack(const uint8_t *payload_address)
     memset(&rx_data, 0, sizeof(auto_move_data_t));
     memcpy(&rx_data, payload_address, (data_len < sizeof(auto_move_data_t)) ? data_len : sizeof(auto_move_data_t));
 
-    // 无力模式下不更新控制目标
-    if (rx_data.chassis_control_method != Chassis_Control_Method_No_Force)
-    {
-        now_target_vx = rx_data.control_vx;
-        now_target_vy = rx_data.control_vy;
-        now_target_vw = rx_data.control_vw;
-        now_target_big_yaw = rx_data.control_big_yaw;
-    }
+    // 更新底盘控制方式, 超出枚举范围的非法值按无力模式处理
+    chassis_control_method = (rx_data.chassis_control_method <= (uint8_t)Chassis_Control_Method_Free)
+                                 ? (chassis_control_method_e)rx_data.chassis_control_method
+                                 : Chassis_Control_Method_No_Force;
+
+    // 更新模式状态: 高4位超级电容开关, 低4位云台折叠状态, 非法值按关闭/折叠处理
+    super_capacitor_status = ((rx_data.mode_status & 0xF0) == (uint8_t)PC_Super_Capacitor_Enable)
+                                 ? PC_Super_Capacitor_Enable
+                                 : PC_Super_Capacitor_Disable;
+    chassis_nav_gimbal_state = ((rx_data.mode_status & 0x0F) == (uint8_t)PC_Gimbal_Unfolded)
+                                   ? PC_Gimbal_Unfolded
+                                   : PC_Gimbal_Folded;
+
+    now_target_vx = rx_data.control_vx;
+    now_target_vy = rx_data.control_vy;
+    now_target_vw = rx_data.control_vw;
+    now_target_big_yaw = rx_data.control_big_yaw;
 }

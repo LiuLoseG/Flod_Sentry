@@ -18,7 +18,7 @@
 /*--------------------------------------------------底盘-------------------------------------------------------*/   
 
 // 底盘最大平动速度，单位m/s
-#define CHASSIS_MAX_MOVE_SPEED 1.5f 
+#define CHASSIS_MAX_MOVE_SPEED 2.2f 
 // 底盘最大转动速度，单位rad/s
 #define CHASSIS_MAX_ROTATE_SPEED 5.0f
 

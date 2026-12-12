@@ -1,24 +1,33 @@
 
 
+GraphedExpression="((gimbal).now_val).small_pitch_omega", Color=#e56a6f, Show=0
+GraphedExpression="((gimbal).now_val).small_pitch_angle", Color=#35792b
+GraphedExpression="((gimbal).target_val).small_pitch_angle", Color=#769dda
+GraphedExpression="((gimbal).target_val).small_pitch_omega", Color=#b14f0d, Show=0
+GraphedExpression="((gimbal).small_pitch_motor).control_torque", Color=#b3c38e, Show=0
 OpenDocument="main.c", FilePath="E:/use/Flod_Sentry/Flod_Sentry/Core/Src/main.c", Line=65
-OpenDocument="Ozone_DataSampling_261210.csv", FilePath="C:/Users/35928/Desktop/Ozone_DataSampling_261210.csv", Line=0
-OpenDocument="crsf.cpp", FilePath="E:/use/Flod_Sentry/Flod_Sentry/User/Drive/remote_control/crsf/crsf.cpp", Line=9
-OpenDocument="gimbal.cpp", FilePath="E:/use/Flod_Sentry/Flod_Sentry/User/APP/gimbal/gimbal.cpp", Line=814
+OpenDocument="robot_decision.cpp", FilePath="E:/use/Flod_Sentry/Flod_Sentry/User/APP/robot_decision/robot_decision.cpp", Line=18
+OpenDocument="robot_decision.h", FilePath="E:/use/Flod_Sentry/Flod_Sentry/User/APP/robot_decision/robot_decision.h", Line=199
+OpenDocument="gimbal.cpp", FilePath="E:/use/Flod_Sentry/Flod_Sentry/User/APP/gimbal/gimbal.cpp", Line=54
+OpenDocument="crsf.cpp", FilePath="E:/use/Flod_Sentry/Flod_Sentry/User/Drive/remote_control/crsf/crsf.cpp", Line=39
+OpenDocument="remote_center.h", FilePath="E:/use/Flod_Sentry/Flod_Sentry/User/Drive/remote_control/remote_center/remote_center.h", Line=98
 OpenDocument="imu_temp_ctrl.cpp", FilePath="E:/use/Flod_Sentry/Flod_Sentry/User/APP/imu_temp_ctrl/imu_temp_ctrl.cpp", Line=150
 OpenToolbar="Debug", Floating=0, x=0, y=0
-OpenWindow="Disassembly", DockArea=RIGHT, x=0, y=0, w=1362, h=967, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
-OpenWindow="Watched Data 1", DockArea=LEFT, x=0, y=0, w=745, h=871, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
-OpenWindow="Code Profile", DockArea=LEFT, x=0, y=1, w=745, h=655, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, GroupByFiles=0, SortRespectsFilters=0, ParentRelativeLoad=0
-OpenWindow="Data Sampling", DockArea=RIGHT, x=0, y=1, w=1362, h=522, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, VisibleTab=0, UniformSampleSpacing=0
-OpenWindow="Timeline", DockArea=RIGHT, x=0, y=0, w=1362, h=967, TabPos=0, TopOfStack=1, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=1, DataPaneShown=1, PowerPaneShown=0, CodePaneShown=0, PinCursor="Cursor Movable", TimePerDiv="500 ms / Div", TimeStampFormat="Time", DataGraphDrawAsPoints=0, DataGraphLegendShown=1, DataGraphUniformSampleSpacing=0, DataGraphLegendPosition="512;84", DataGraphShowNamesAtCursor=0, PowerGraphDrawAsPoints=0, PowerGraphLegendShown=0, PowerGraphAvgFilterTime=Off, PowerGraphAvgFilterLen=Off, PowerGraphUniformSampleSpacing=0, PowerGraphLegendPosition="1001;-133", CodeGraphLegendShown=0, CodeGraphLegendPosition="1034;0"
+OpenWindow="Disassembly", DockArea=RIGHT, x=0, y=0, w=900, h=945, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
+OpenWindow="Watched Data 1", DockArea=LEFT, x=0, y=0, w=1211, h=861, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
+OpenWindow="Code Profile", DockArea=LEFT, x=0, y=1, w=1211, h=665, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, GroupByFiles=0, SortRespectsFilters=0, ParentRelativeLoad=0
+OpenWindow="Data Sampling", DockArea=RIGHT, x=0, y=1, w=900, h=544, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, VisibleTab=0, UniformSampleSpacing=0
+OpenWindow="Timeline", DockArea=RIGHT, x=0, y=0, w=900, h=945, TabPos=0, TopOfStack=1, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=1, DataPaneShown=1, PowerPaneShown=0, CodePaneShown=0, PinCursor="Cursor Movable", TimePerDiv="500 ms / Div", TimeStampFormat="Time", DataGraphDrawAsPoints=0, DataGraphLegendShown=1, DataGraphUniformSampleSpacing=0, DataGraphLegendPosition="136;471", DataGraphShowNamesAtCursor=0, PowerGraphDrawAsPoints=0, PowerGraphLegendShown=0, PowerGraphAvgFilterTime=Off, PowerGraphAvgFilterLen=Off, PowerGraphUniformSampleSpacing=0, PowerGraphLegendPosition="547;-133", CodeGraphLegendShown=0, CodeGraphLegendPosition="580;0"
 SmartViewPlugin="", Page="", Toolbar="Hidden", Window="SmartView 1"
 TableHeader="Code Profile", SortCol="File / Function", SortOrder="ASCENDING", VisibleCols=["File / Function";"Source Coverage";"Inst. Coverage";"Run Count";"Fetch Count";"Load"], ColWidths=[2344;219;230;148;172;152]
-TableHeader="Data Sampling Table", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time"], ColWidths=[100;1228]
-TableHeader="Data Sampling Setup", SortCol="Expression", SortOrder="ASCENDING", VisibleCols=["Expression";"Type";"Value";"Min";"Max";"Average";"# Changes";"Min. Change";"Max. Change"], ColWidths=[625;103;117;100;100;143;171;200;199]
+TableHeader="Data Sampling Table", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time";" ((gimbal).now_val).small_pitch_omega";" ((gimbal).now_val).small_pitch_angle";" ((gimbal).target_val).small_pitch_angle";" ((gimbal).target_val).small_pitch_omega";" ((gimbal).small_pitch_motor).control_torque"], ColWidths=[100;100;100;100;100;100;100]
+TableHeader="Data Sampling Setup", SortCol="Expression", SortOrder="ASCENDING", VisibleCols=["Expression";"Type";"Value";"Min";"Max";"Average";"# Changes";"Min. Change";"Max. Change"], ColWidths=[625;103;254;238;238;254;171;238;238]
 TableHeader="Power Sampling", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time";"Ch 0"], ColWidths=[100;100;100]
 TableHeader="Task List", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Name";"Run Count";"Priority";"Status";"Timeout";"Stack Info";"ID";"Mutex Count";"Notified Value";"Notify State"], ColWidths=[110;110;110;110;110;110;110;110;110;110]
-TableHeader="Watched Data 1", SortCol="Expression", SortOrder="ASCENDING", VisibleCols=["Expression";"Value";"Location";"Refresh";"Access"], ColWidths=[358;246;116;116;110]
+TableHeader="Watched Data 1", SortCol="Expression", SortOrder="ASCENDING", VisibleCols=["Expression";"Value";"Location";"Refresh";"Access"], ColWidths=[358;576;116;116;158]
 TableHeader="RegisterSelectionDialog", SortCol="None", SortOrder="ASCENDING", VisibleCols=[], ColWidths=[]
 TableHeader="TargetExceptionDialog", SortCol="Name", SortOrder="ASCENDING", VisibleCols=["Name";"Value";"Address";"Description"], ColWidths=[200;243;100;570]
-WatchedExpression="rc_channels", RefreshRate=5, Window=Watched Data 1
-WatchedExpression="crsf_frame", Window=Watched Data 1
+WatchedExpression="gimbal", RefreshRate=5, Window=Watched Data 1
+WatchedExpression="test_pitch_angle", Window=Watched Data 1
+WatchedExpression="robot_decision", RefreshRate=5, Window=Watched Data 1
+WatchedExpression="robot_decision", RefreshRate=5, Window=Watched Data 1
