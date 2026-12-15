@@ -609,9 +609,9 @@ protected:
     static constexpr float Speed_Odom_Angle_Deadband = 0.05f;
 
     // 编码器零位角, rad: 编码器读数为 0 时轮子实际指向相对 +X 的偏差
-    static constexpr float Enc_Zero_Angle[4] = {0.45406f, 0.50545f, 2.59703f, 0.48474f};
-    // 底盘等效质量, kg (> 0);
-    static constexpr float Chassis_Mass = 17.35f;
+    static constexpr float Enc_Zero_Angle[4] = {0.468631148f, 0.500844717f, 2.58168983f, 0.493174851f};
+    // 底盘等效质量, kg (> 0)纯底盘17.35kg;
+    static constexpr float Chassis_Mass = 18.85f;
     // 底盘绕 Z 轴等效转动惯量, kg·m^2 (> 0)
     static constexpr float Chassis_Inertia = 0.5103025375f;
 

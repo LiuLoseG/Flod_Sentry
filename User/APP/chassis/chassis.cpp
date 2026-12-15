@@ -20,6 +20,7 @@
 
 #include "pid.h"
 #include "wave_generator.h"
+#include "feedforward.h"
 
 #include "general_filter.h"
 
@@ -29,6 +30,22 @@
 chassis_t chassis; 
 
 wave_generator_t motor_wave;
+
+static const feedforward_param_t wheel_friction_ff[4] = {
+    {0.0f, 0.014663880f, 0.171022771f, 4.489442f, 0.0f, 0.0f, 0.80f, FEEDFORWARD_DEFAULT_EPS_MIN_RAD_S}, // wheel0 左前 0x201
+    {0.0f, 0.013996371f, 0.310089462f, 5.989345f, 0.0f, 0.0f, 0.80f, FEEDFORWARD_DEFAULT_EPS_MIN_RAD_S}, // wheel1 左后 0x202
+    {0.0f, 0.011047233f, 0.236847658f, 5.417985f, 0.0f, 0.0f, 0.80f, FEEDFORWARD_DEFAULT_EPS_MIN_RAD_S}, // wheel2 右后 0x203
+    {0.0f, 0.008895044f, 0.149238943f, 3.171405f, 0.0f, 0.0f, 0.80f, FEEDFORWARD_DEFAULT_EPS_MIN_RAD_S}, // wheel3 右前 0x204
+};
+
+static float chassis_wheel_friction_feedforward(uint8_t wheel, float rate_rad_s)
+{
+    feedforward_output_t output;
+    feedforward_calculate(&wheel_friction_ff[wheel], 0.0f, rate_rad_s, 0.0f, 0.0f, &output);
+    return output.dynamic_nm;
+}
+
+float ffd_torque[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // 前馈力矩数组
 
 /*------------------------------------底盘电机can接收对象(注册到统一分发层）-------------------------------------------*/
 
@@ -132,7 +149,7 @@ void chassis_init(void)
     //     chassis.pid_steer_omega[i].init(0.038f, 0.56f, 0.0f, 0.0f, 0.85f, 1.2f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
     // }
 
-    chassis.pid_follow.init(8.8f, 0.0f, 0.48f, 0.0f, 1.0f, 4.02f, 0.001f, 0.085f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 底盘跟随模式PID初始化
+    chassis.pid_follow.init(9.8f, 0.0f, 0.54f, 0.0f, 1.0f, 4.02f, 0.001f, 0.085f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 底盘跟随模式PID初始化
 
     for (uint8_t i = 0; i < 4; i++)
     {
@@ -151,9 +168,13 @@ void chassis_init(void)
     // 轮向电机角速度PID控制
     for (uint8_t i = 0; i < 4; i++)
     {
-        // chassis.pid_wheel_omega[i].init(0.92f, 0.12f, 0.0f, 0.0f, 0.5f, 3.2f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
+    //     chassis.pid_wheel_omega[i].init(0.92f, 0.12f, 0.0f, 0.0f, 0.5f, 3.2f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
         chassis.pid_wheel_omega[i].init(0.18f, 0.0f, 0.0f, 0.0f, 0.5f, 3.2f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
     }
+    // chassis.pid_wheel_omega[0].init(0.92f, 0.12f, 0.0f, 0.0f, 0.5f, 3.2f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
+    // chassis.pid_wheel_omega[1].init(0.92f, 0.12f, 0.0f, 0.0f, 0.5f, 3.2f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
+    // chassis.pid_wheel_omega[2].init(0.82f, 0.12f, 0.0f, 0.0f, 0.5f, 3.2f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
+    // chassis.pid_wheel_omega[3].init(0.82f, 0.12f, 0.0f, 0.0f, 0.5f, 3.2f, 0.001f, 0.08f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE); // 电机速度环PID初始化
 
     // 6. 初始化底盘功率控制
     // chassis.control_power.init(15.0f, 0.0f, 1.0f);
@@ -180,7 +201,7 @@ void chassis_init(void)
     chassis.now_mode = Chassis_Zero_Force_Mode; // 默认底盘无力模式
 
     // test
-    wave_generator_init(&motor_wave, WAVE_SINE, 0.1f, 2.0f, 0.0f);
+    wave_generator_init(&motor_wave, WAVE_SINE, 0.1f, 25.0f, 0.0f);
     wave_generator_enable(&motor_wave);
 
 
@@ -271,6 +292,10 @@ void chassis_update_mode(void)
 
         case 2:
             chassis.now_mode = Chassis_Rotate_Mode; // 底盘小陀螺模式
+            break;
+
+        case 3:
+            chassis.now_mode = Chassis_Free_Mode; // 底盘自由模式
             break;
 
         default:
@@ -426,8 +451,8 @@ void chassis_whole_remote_control(void)
     {
         // 底盘跟随模式下，底盘的目标速度为CAN板间通讯获取的速度值
         chassis.target_robot_speed.vx = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vx_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vx值映射为底盘的x轴速度，并进行限幅和死区处理
-        // chassis.target_robot_speed.vy = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vy_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
-        chassis.target_robot_speed.vy = basic_math_dead_constrain(0.0f, -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
+        chassis.target_robot_speed.vy = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vy_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
+        // chassis.target_robot_speed.vy = basic_math_dead_constrain(0.0f, -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
 
         // 跟随目标为云台-底盘对齐(偏航偏移等效为0)。取与当前偏移最近的0等效角作为目标，
         chassis.pid_follow.set_now(-chassis.yaw_angular_offset);
@@ -442,9 +467,9 @@ void chassis_whole_remote_control(void)
         // 底盘小陀螺模式下，底盘的目标速度为CAN板间通讯获取的速度值
         chassis.target_robot_speed.vx = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vx_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vx值映射为底盘的x轴速度，并进行限幅和死区处理
         // chassis.target_robot_speed.vy = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vy_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
-        chassis.target_robot_speed.vy = basic_math_dead_constrain(0.0f, -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.05f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
-        chassis.target_robot_speed.vw = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vz_control(), -CHASSIS_MAX_ROTATE_SPEED, CHASSIS_MAX_ROTATE_SPEED, 0.085f); // 将CAN板间通讯获取的wz值映射为底盘的角速度，并进行限幅和死区处理
-        // chassis.target_robot_speed.vw = CHASSIS_MAX_ROTATE_SPEED; // 底盘小陀螺模式下，底盘的目标角速度为3.5rad/s
+        chassis.target_robot_speed.vy = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vy_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.05f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
+        // chassis.target_robot_speed.vw = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vz_control(), -CHASSIS_MAX_ROTATE_SPEED, CHASSIS_MAX_ROTATE_SPEED, 0.085f); // 将CAN板间通讯获取的wz值映射为底盘的角速度，并进行限幅和死区处理
+        chassis.target_robot_speed.vw = CHASSIS_MAX_ROTATE_SPEED; // 底盘小陀螺模式下，底盘的目标角速度为3.5rad/s
     }
 
     else if(chassis.now_mode == Chassis_Free_Mode)    // 底盘自由模式
@@ -453,7 +478,7 @@ void chassis_whole_remote_control(void)
         // 底盘自由模式下，底盘的目标速度为CAN板间通讯获取的速度值
         chassis.target_robot_speed.vx = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vx_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vx值映射为底盘的x轴速度，并进行限幅和死区处理
         // chassis.target_robot_speed.vy = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vy_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
-        chassis.target_robot_speed.vy = basic_math_dead_constrain(0.0f, -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
+        chassis.target_robot_speed.vy = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vy_control(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED, 0.085f); // 将CAN板间通讯获取的vy值映射为底盘的y轴速度，并进行限幅和死区处理
         chassis.target_robot_speed.vw = basic_math_dead_constrain(chassis.decision->can_board_communication.get_vz_control(), -CHASSIS_MAX_ROTATE_SPEED, CHASSIS_MAX_ROTATE_SPEED, 0.085f); // 将CAN板间通讯获取的wz值映射为底盘的角速度，并进行限幅和死区处理
     }
 
@@ -602,14 +627,15 @@ void chassis_motor_calculate(void)
     // 电机控制参数发送
     for (uint8_t i = 0; i < 4; i++)
     {
+        const float friction_torque = chassis_wheel_friction_feedforward(i, chassis.tgr_wheel_state.speed[i]);
         chassis.steer_motor[i].set_target_torque(chassis.pid_steer_omega[i].get_out()); // 设置电机目标转矩值
         chassis.steer_motor[i].external_calculate_callback();
 
     #if CHASSIS_CONTROL_METHOD // 力控底盘(力矩前馈控制)
-        chassis.wheel_motor[i].set_target_torque(chassis.tgr_motor_torque[i] + chassis.pid_wheel_omega[i].get_out()); // 设置轮向电机目标转矩值
+        chassis.wheel_motor[i].set_target_torque(chassis.tgr_motor_torque[i] + chassis.pid_wheel_omega[i].get_out() + friction_torque); // 设置轮向电机目标转矩值
         // chassis.wheel_motor[i].set_target_torque(chassis.tgr_motor_torque[i]); // 设置轮向电机目标转矩值
     #else   // 纯速控
-        chassis.wheel_motor[i].set_target_torque(chassis.pid_wheel_omega[i].get_out()); // 设置轮向电机目标转矩值
+        chassis.wheel_motor[i].set_target_torque(chassis.pid_wheel_omega[i].get_out() + friction_torque); // 设置轮向电机目标转矩值
     #endif
         chassis.wheel_motor[i].external_calculate_callback();
     }
@@ -677,6 +703,7 @@ void chassis_power_cotrol(void)
  */
 void chasiss_motor_test(void)
 {
+    
     wave_generator_calc(&motor_wave);
     // 舵向电机PID计算
     for (uint8_t i = 0; i < 4; i++)
@@ -698,16 +725,18 @@ void chasiss_motor_test(void)
     // 轮向电机PID计算
     for (uint8_t i = 0; i < 4; i++)
     {
+        chassis.tgr_wheel_state.speed[i] = wave_generator_get_value(&motor_wave);
         chassis.pid_wheel_omega[i].set_now(chassis.now_wheel_state.speed[i]);
         chassis.pid_wheel_omega[i].set_target(chassis.tgr_wheel_state.speed[i]);
         chassis.pid_wheel_omega[i].pid_calculate_callback();
+        ffd_torque[i] = chassis_wheel_friction_feedforward(i, chassis.tgr_wheel_state.speed[i]);
     }
 
     // 电机控制参数发送
     for (uint8_t i = 0; i < 4; i++)
     {
-        chassis.steer_motor[0].set_target_torque(chassis.pid_steer_omega[0].get_out()); // 设置电机目标转矩值
-        chassis.steer_motor[0].external_calculate_callback();
+        chassis.steer_motor[i].set_target_torque(chassis.pid_steer_omega[i].get_out()); // 设置电机目标转矩值
+        chassis.steer_motor[i].external_calculate_callback();
 
         chassis.wheel_motor[i].set_target_torque(chassis.pid_wheel_omega[i].get_out()); // 设置轮向电机目标转矩值
         chassis.wheel_motor[i].external_calculate_callback();
@@ -725,7 +754,7 @@ void chasiss_motor_test(void)
 
 
     // 发送数据
-    bsp_can_1_to_4_transmit(&hfdcan1, 0x1fe, can1_0x1fe_tx_data, Can_Transmit_Frequency_Div1); // 发送电机控制参数
+    // bsp_can_1_to_4_transmit(&hfdcan1, 0x1fe, can1_0x1fe_tx_data, Can_Transmit_Frequency_Div1); // 发送电机控制参数
     bsp_can_1_to_4_transmit(&hfdcan2, 0x200, can2_0x200_tx_data, Can_Transmit_Frequency_Div1); // 发送电机控制参数
 }
 

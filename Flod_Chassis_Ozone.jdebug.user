@@ -1,28 +1,35 @@
 
 
-GraphedExpression="((chassis).map_robot_speed).vx", Color=#e56a6f
-GraphedExpression="((chassis).slope_output_speed).vx", Color=#35792b
-OpenDocument="main.c", FilePath="C:/Users/35928/Desktop/Flod_Chassis/Core/Src/main.c", Line=65
-OpenDocument="Ozone_DataSampling_261208.csv", FilePath="C:/Users/35928/Desktop/Ozone_DataSampling_261208.csv", Line=0
-OpenDocument="chassis.cpp", FilePath="C:/Users/35928/Desktop/Flod_Chassis/User/APP/chassis/chassis.cpp", Line=6
+GraphedExpression="(((chassis).wheel_motor[0]).rx_data).now_omega", Color=#e56a6f
+GraphedExpression="(((chassis).wheel_motor[0]).rx_data).now_torque", Color=#35792b, Show=0
+GraphedExpression="(((chassis).wheel_motor[1]).rx_data).now_omega", Color=#769dda
+GraphedExpression="(((chassis).wheel_motor[1]).rx_data).now_torque", Color=#b14f0d, Show=0
+GraphedExpression="(((chassis).wheel_motor[2]).rx_data).now_omega", Color=#b3c38e, Show=0
+GraphedExpression="(((chassis).wheel_motor[2]).rx_data).now_torque", Color=#ab7b05, Show=0
+GraphedExpression="(((chassis).wheel_motor[3]).rx_data).now_omega", Color=#7fd3b7, Show=0
+GraphedExpression="(((chassis).wheel_motor[3]).rx_data).now_torque", Color=#50328f, Show=0
+OpenDocument="main.c", FilePath="C:/Users/35928/Desktop/Flod_Chassis/Core/Src/main.c", Line=56
+OpenDocument="tasks.c", FilePath="C:/Users/35928/Desktop/Flod_Chassis/Middlewares/Third_Party/FreeRTOS/Source/tasks.c", Line=3629
+OpenDocument="chassis.cpp", FilePath="C:/Users/35928/Desktop/Flod_Chassis/User/APP/chassis/chassis.cpp", Line=24
 OpenDocument="can_distribution.cpp", FilePath="C:/Users/35928/Desktop/Flod_Chassis/User/Drive/data_distribution_center/can_distribution/can_distribution.cpp", Line=0
 OpenToolbar="Debug", Floating=0, x=0, y=0
-OpenWindow="Disassembly", DockArea=RIGHT, x=0, y=1, w=1354, h=176, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
-OpenWindow="Watched Data 1", DockArea=LEFT, x=0, y=0, w=592, h=894, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
-OpenWindow="Code Profile", DockArea=LEFT, x=0, y=1, w=592, h=632, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, GroupByFiles=0, SortRespectsFilters=0, ParentRelativeLoad=0
-OpenWindow="Data Sampling", DockArea=RIGHT, x=0, y=2, w=1354, h=241, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, VisibleTab=0, UniformSampleSpacing=0
-OpenWindow="Timeline", DockArea=RIGHT, x=0, y=0, w=1354, h=1108, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=1, DataPaneShown=1, PowerPaneShown=0, CodePaneShown=0, PinCursor="Cursor Movable", TimePerDiv="50 ms / Div", TimeStampFormat="Time", DataGraphDrawAsPoints=0, DataGraphLegendShown=1, DataGraphUniformSampleSpacing=0, DataGraphLegendPosition="725;775", DataGraphShowNamesAtCursor=0, PowerGraphDrawAsPoints=0, PowerGraphLegendShown=0, PowerGraphAvgFilterTime=Off, PowerGraphAvgFilterLen=Off, PowerGraphUniformSampleSpacing=0, PowerGraphLegendPosition="1001;-133", CodeGraphLegendShown=0, CodeGraphLegendPosition="1034;0"
+OpenWindow="Disassembly", DockArea=RIGHT, x=0, y=1, w=1524, h=426, TabPos=1, TopOfStack=0, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
+OpenWindow="Watched Data 1", DockArea=LEFT, x=0, y=0, w=818, h=852, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0
+OpenWindow="Code Profile", DockArea=LEFT, x=0, y=1, w=818, h=674, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, GroupByFiles=0, SortRespectsFilters=0, ParentRelativeLoad=0
+OpenWindow="Data Sampling", DockArea=RIGHT, x=0, y=1, w=1524, h=426, TabPos=0, TopOfStack=1, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=0, VisibleTab=1, UniformSampleSpacing=0
+OpenWindow="Timeline", DockArea=RIGHT, x=0, y=0, w=1524, h=1063, FilterBarShown=0, TotalValueBarShown=0, ToolBarShown=1, DataPaneShown=1, PowerPaneShown=0, CodePaneShown=0, PinCursor="Cursor Movable", TimePerDiv="1 s / Div", TimeStampFormat="Time", DataGraphDrawAsPoints=0, DataGraphLegendShown=1, DataGraphUniformSampleSpacing=0, DataGraphLegendPosition="708;364", DataGraphShowNamesAtCursor=0, PowerGraphDrawAsPoints=0, PowerGraphLegendShown=0, PowerGraphAvgFilterTime=Off, PowerGraphAvgFilterLen=Off, PowerGraphUniformSampleSpacing=0, PowerGraphLegendPosition="1171;-133", CodeGraphLegendShown=0, CodeGraphLegendPosition="1204;0"
 SmartViewPlugin="", Page="", Toolbar="Hidden", Window="SmartView 1"
 TableHeader="Code Profile", SortCol="File / Function", SortOrder="ASCENDING", VisibleCols=["File / Function";"Source Coverage";"Inst. Coverage";"Run Count";"Fetch Count";"Load"], ColWidths=[2344;219;230;148;172;152]
-TableHeader="Data Sampling Table", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time";" ((chassis).map_robot_speed).vx";" ((chassis).slope_output_speed).vx"], ColWidths=[100;100;100;1283]
-TableHeader="Data Sampling Setup", SortCol="Expression", SortOrder="ASCENDING", VisibleCols=["Expression";"Type";"Value";"Min";"Max";"Average";"# Changes";"Min. Change";"Max. Change"], ColWidths=[664;103;117;238;254;143;171;200;199]
 TableHeader="Power Sampling", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time";"Ch 0"], ColWidths=[100;100;100]
 TableHeader="Task List", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Name";"Run Count";"Priority";"Status";"Timeout";"Stack Info";"ID";"Mutex Count";"Notified Value";"Notify State"], ColWidths=[110;110;110;110;110;110;110;110;110;110]
 TableHeader="Watched Data 1", SortCol="Expression", SortOrder="ASCENDING", VisibleCols=["Expression";"Value";"Location";"Refresh";"Access"], ColWidths=[440;264;116;116;103]
 TableHeader="RegisterSelectionDialog", SortCol="None", SortOrder="ASCENDING", VisibleCols=[], ColWidths=[]
+TableHeader="Data Sampling Setup", SortCol="Expression", SortOrder="ASCENDING", VisibleCols=["Expression";"Type";"Value";"Min";"Max";"Average";"# Changes";"Min. Change";"Max. Change"], ColWidths=[625;103;238;222;206;254;171;222;206]
+TableHeader="Data Sampling Table", SortCol="None", SortOrder="ASCENDING", VisibleCols=["Index";"Time"], ColWidths=[100;1390]
 TableHeader="TargetExceptionDialog", SortCol="Name", SortOrder="ASCENDING", VisibleCols=["Name";"Value";"Address";"Description"], ColWidths=[200;243;100;570]
 WatchedExpression="chassis", RefreshRate=5, Window=Watched Data 1
 WatchedExpression="imu_frame", RefreshRate=5, Window=Watched Data 1
 WatchedExpression="calib_sum", RefreshRate=5, Window=Watched Data 1
 WatchedExpression="imu_calibration", RefreshRate=5, Window=Watched Data 1
 WatchedExpression="motor_wave", RefreshRate=5, Window=Watched Data 1
+WatchedExpression="ffd_torque", Window=Watched Data 1
