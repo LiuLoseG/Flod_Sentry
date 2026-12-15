@@ -30,12 +30,16 @@
 
 /*--------------------------Small_Yaw-------------------------------*/     
 
-#define SMALL_YAW_DOWN_MIN_ANGLE -0.02631736f // -1.71288121f - SMALL_YAW_MOTOR_MID_ANGLE = -0.02631736小yaw轴向下时的最小角度 (单位: rad)
-#define SMALL_YAW_DOWN_MAX_ANGLE 0.02631736f // -1.66024649 - SMALL_YAW_MOTOR_MID_ANGLE = 0.02631736小yaw轴向下时的最大角度 (单位: rad)
+// #define SMALL_YAW_DOWN_MIN_ANGLE -0.02631736f // -1.71288121f - SMALL_YAW_MOTOR_MID_ANGLE = -0.02631736小yaw轴向下时的最小角度 (单位: rad)
+// #define SMALL_YAW_DOWN_MAX_ANGLE 0.02631736f // -1.66024649 - SMALL_YAW_MOTOR_MID_ANGLE = 0.02631736小yaw轴向下时的最大角度 (单位: rad)
 
-#define SMALL_YAW_MOTOR_MID_ANGLE -1.68656385f  // 小yaw电机中间位置角度 (单位: rad)     
-#define SMALL_YAW_MIN_OFFSET -0.32695707f       // 云台YAW轴限辐，-2.05352092 - SMALL_YAW_MOTOR_MID_ANGLE = -0.36695707 留0.04f的余量       
-#define SMALL_YAW_MAX_OFFSET 0.50f         // 云台YAW轴限辐，-1.27080715 - SMALL_YAW_MOTOR_MID_ANGLE = 0.4157567 留0.04f的余量  
+#define SMALL_YAW_DOWN_MIN_ANGLE -0.03231736f // -1.71288121f - SMALL_YAW_MOTOR_MID_ANGLE = -0.02631736小yaw轴向下时的最小角度 (单位: rad)
+#define SMALL_YAW_DOWN_MAX_ANGLE 0.03231736f // -1.66024649 - SMALL_YAW_MOTOR_MID_ANGLE = 0.02631736小yaw轴向下时的最大角度 (单位: rad)
+
+#define SMALL_YAW_MOTOR_MID_ANGLE -1.67578f  // 小yaw电机中间位置角度 (单位: rad)     
+// #define SMALL_YAW_MIN_OFFSET -0.32695707f       // 云台YAW轴限辐，-2.05352092 - SMALL_YAW_MOTOR_MID_ANGLE = -0.36695707 留0.04f的余量       
+#define SMALL_YAW_MIN_OFFSET -0.4215f       // 云台YAW轴限辐，-2.15831 - SMALL_YAW_MOTOR_MID_ANGLE = -0.36695707 留0.04f的余量       
+#define SMALL_YAW_MAX_OFFSET 0.45f         // 云台YAW轴限辐，-1.19315 - SMALL_YAW_MOTOR_MID_ANGLE = 0.4157567 留0.04f的余量  
 
 #define SMALL_YAW_ANGLE_INCREMENT_RATION 0.0025f // 小yaw电机单次角度增量系数 (单位: rad/单位输入)
 
@@ -86,7 +90,8 @@
 /*--------------------------------------------------发射机构-------------------------------------------------------*/
 
 // 摩擦轮电机速度设定
-#define FRICT_MOTOR_SPEED_SET 650.0f
+// #define FRICT_MOTOR_SPEED_SET 650.0f
+#define FRICT_MOTOR_SPEED_SET 400.0f
 
 // 摩擦轮电机加速完成的速度差阈值, 超过被认为加速完成
 #define FRICT_MOTOR_SPEED_DELTA_THRESHOLD 5.0f
@@ -107,7 +112,7 @@
 #define TRIGGER_PILL_TURN_RAD ((TRTGGER_TOOTHED_REDUCTION * 2.0f * PI) / TRIGGER_PILL_NUM)       
 
 // 拨盘电机默认旋转频率18HZ(单位: Hz)
-#define TRIGGER_AMMO_FREQUENCY_DEFAULT   5.0f
+#define TRIGGER_AMMO_FREQUENCY_DEFAULT   10.0f
 // 拨盘电机默认旋转速度18HZ(单位: rad/s)
 #define TRIGGER_DRIVER_OMEGA_DEFAULT ((TRIGGER_AMMO_FREQUENCY_DEFAULT / 9.0f * TRTGGER_TOOTHED_REDUCTION) * 2.0f * PI)
 

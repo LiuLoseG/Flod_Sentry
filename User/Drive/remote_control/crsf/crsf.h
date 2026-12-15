@@ -102,6 +102,8 @@ typedef enum __CRSF_FRAMETYPE_t{
 
 /** 发送消息包方法 */
 
+void crsf_send_battery_sensor(const float voltage, const float current, const uint32_t used_capacity, const uint8_t estimated_remaining_capacity);
+
 // 发送函数指针，用户需要实现这个函数来发送CRSF数据包
 extern void (*send_crsf_packet)(const CRSF_FRAMETYPE_t frame_type, const uint8_t * payload, const uint8_t size_of_payload);
 

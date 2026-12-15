@@ -403,15 +403,24 @@ void robot_data_transmission_update(void)
         }
     }
 
-    // 云台偏航角度
-    if (gimbal_decision_source.small_yaw_angle == 0.0f || gimbal_decision_source.big_yaw_angle == 0.0f)
+    // 导航控制下，使用大yaw坐标系
+    if(((temp_mode >> 4) & 0xF) == 0x2)
     {
-        temp_yaw = 0.0f;
+        temp_yaw  = gimbal_decision_source.big_yaw_angle;  // yaw旋转矩阵
     }
-    
+    // 其他模式使用小yaw坐标系
     else
     {
-        temp_yaw = gimbal_decision_source.big_yaw_angle - (gimbal_decision_source.small_yaw_angle - SMALL_YAW_MOTOR_MID_ANGLE);
+        // 云台偏航角度
+        if (gimbal_decision_source.small_yaw_angle == 0.0f || gimbal_decision_source.big_yaw_angle == 0.0f)
+        {
+            temp_yaw = 0.0f;
+        }
+        
+        else
+        {
+            temp_yaw = gimbal_decision_source.big_yaw_angle - (gimbal_decision_source.small_yaw_angle - SMALL_YAW_MOTOR_MID_ANGLE);
+        }
     }
 
     // 相对云台中值角的偏置, 回卷到 [-PI, PI]
@@ -422,6 +431,7 @@ void robot_data_transmission_update(void)
     robot_decision.can_board_communication.set_vy_control(temp_vy);
     robot_decision.can_board_communication.set_vz_control(temp_vz);
     robot_decision.can_board_communication.set_rotation_matrix_yaw_control(robot_decision.get_gimbal_for_chassis_offset());
+    // robot_decision.can_board_communication.set_rotation_matrix_yaw_control(0.0f);
 
 /*---------------------------------------------------------数据传输更新----------------------------------------------------------------------*/
     robot_decision.mcu_to_pc_aim.transmit_data();

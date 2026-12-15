@@ -469,6 +469,28 @@ void crsf_tbd_class::crsf_calculate_callback()
 }
 
 /**
+ * @brief 发送电池电压回传帧给遥控器
+ * @note crsf 驱动内的电池回传函数为内部静态函数, 此处按 CRSF 协议自行组帧,
+ *       通过发送函数指针 send_crsf_packet 发出, 不改动 crsf 驱动。
+ *       内部按 transmit_frequency 限频, 调用方可以更高频率调用。
+ */
+void crsf_tbd_class::crsf_battery_send()
+{
+    // 频率控制(限制发送速率)
+    if ((transmit_frequency == 0) || ((HAL_GetTick() - time_stamp) < (1000 / transmit_frequency)))
+    {
+        return;
+    }
+
+    // 更新时间戳
+    time_stamp = HAL_GetTick();
+
+    battery_voltage = bsp_get_adc_power_voltage();
+
+    crsf_send_battery_sensor(battery_voltage, 1145, (battery_voltage + .00005f) * 100000.f, 99);
+}
+
+/**
  * @brief 遥控器任务函数
  * @param argument 任务参数
  */
@@ -479,6 +501,7 @@ extern "C" void remote_control_task(void *argument)
     {
         // crsf_radio.crsf_calculate_callback();
         crsf_tbd.crsf_calculate_callback();
+        // crsf_tbd.crsf_battery_send(); 
         osDelay(1);
     }
 }

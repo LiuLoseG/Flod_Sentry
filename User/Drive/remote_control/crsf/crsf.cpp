@@ -23,6 +23,8 @@ static unsigned char crc8tab[256] =
     0x84, 0x51, 0xFB, 0x2E, 0x7A, 0xAF, 0x05, 0xD0, 0xAD, 0x78, 0xD2, 0x07, 0x53, 0x86, 0x2C, 0xF9
 };
 
+// // CRSF发送缓冲区: STM32H7的DMA1无法访问DTCM, 必须放在RAM_D1(MPU已配为非Cacheable), 32字节对齐
+// __attribute__((section(".DMA_RAM_D1"), aligned(32)))
 uint8_t crsf_send_buffer[64] = {CRSF_ADDRESS_FLIGHT_CONTROLLER};
 
 crsf_boardcast_frame_t crsf_frame;
@@ -69,7 +71,18 @@ __STATIC_INLINE uint8_t  crsf_unpack_flight_controller(const crsf_boardcast_fram
  * @param used_capacity 已用容量，mAh，整数
  * @param estimated_remaining_capacity 估计剩余容量，%，整数
  */
-__STATIC_INLINE void crsf_send_battery_sensor(const float voltage, const float current, const uint32_t used_capacity, const uint8_t estimated_remaining_capacity)
+// __STATIC_INLINE void crsf_send_battery_sensor(const float voltage, const float current, const uint32_t used_capacity, const uint8_t estimated_remaining_capacity)
+// {
+//     crsf_battery_sensor_t battery_data = {0};
+
+//     battery_data.voltage = REV(((voltage + .05f) * 10.f), 16);
+//     battery_data.current = REV(((current + .05f) * 10.f), 16);
+//     battery_data.used_capacity = REV(used_capacity, 24);
+//     battery_data.estimated_remaining_capacity = estimated_remaining_capacity;
+
+//     send_crsf_packet(CRSF_FRAMETYPE_BATTERY_SENSOR, (uint8_t *)&battery_data, sizeof(battery_data));
+// }
+void crsf_send_battery_sensor(const float voltage, const float current, const uint32_t used_capacity, const uint8_t estimated_remaining_capacity)
 {
     crsf_battery_sensor_t battery_data = {0};
 
@@ -178,12 +191,15 @@ void crsf_rx_idle_callback(uint8_t *buf, uint16_t len)
 
 void mcu_send_crsf_packet(const CRSF_FRAMETYPE_t frame_type, const uint8_t *payload, const uint8_t size_of_payload)
 {
+    crsf_send_buffer[0] = CRSF_ADDRESS_FLIGHT_CONTROLLER;   // 同步字节, 固定0xC8
     crsf_send_buffer[1] = size_of_payload + 2;
     crsf_send_buffer[2] = frame_type;
     memcpy(&crsf_send_buffer[3], payload, size_of_payload);
     crsf_send_buffer[size_of_payload + (4 - 1)] = crsf_calculate_crc8(&crsf_send_buffer[2], size_of_payload + 1);
     bsp_uart_transmit(&CRSF_UART, crsf_send_buffer, size_of_payload + 4);
-    /* 注意: 不在此处 memset 清空缓冲区, 因为 bsp_uart_transmit 使用 DMA 异步发送,
+    // // 阻塞发送, 本帧发送完成后才返回(12字节@420kbaud约0.3ms)
+    // HAL_UART_Transmit(&CRSF_UART, crsf_send_buffer, size_of_payload + 4, 5);
+     /* 注意: 不在此处 memset 清空缓冲区, 因为 bsp_uart_transmit 使用 DMA 异步发送,
        立即清空会导致 DMA 发出全零数据, 造成遥控器端 CRC 校验失败, 遥控信号丢失。
        缓冲区在下次发送时会被完全覆盖, 无需清空。 */
 }

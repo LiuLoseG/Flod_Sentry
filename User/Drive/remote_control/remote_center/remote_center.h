@@ -4,6 +4,7 @@
 #include "crsf.h"
 #include "stm32h7xx_hal_uart.h"
 #include "basic_math.h"
+#include "bsp_adc.h"
 
 //拨动开关状态定义,不从0开始定义是为了防止与默认值冲突，导致误判
 
@@ -185,6 +186,7 @@ class crsf_tbd_class
         inline crsf_push_e get_right_switch();                  // 获取右拨动开关(两档)状态
 
         void crsf_alive_check();                                // 检查遥控器是否在线
+        void crsf_battery_send();                               // 发送电池电压数据给遥控器
         void crsf_calculate_callback();                         // 计算遥控器数据并更新状态
 
     protected:
@@ -193,12 +195,17 @@ class crsf_tbd_class
 
         crsf_tbd_data_t switch_event;           // 遥控器状态事件
 
+        float battery_voltage = 0.0f;           // 电池电压
+
         float rocker_offset = 992.0f;           // 摇杆偏移量，用于校准摇杆中立位置
         float roller_offset = 997.0f;           // 滚轮偏移量，用于校准滚轮中立位置
         float rocker_scale = 818.0f;            // 摇杆总刻度 
         float roller_scale = 800.0f;            // 滚轮总刻度
 
         uint32_t pre_flag = 0;  //上一次的标志位，用于判断遥控器数据帧是否发生变化
+
+        uint32_t time_stamp = 0;                // 上一次发送电池电压回传帧的时间戳, 用于发送限频
+        uint16_t transmit_frequency = 2; // MCU给遥控器的发送频率(默认100Hz)
 
         crsf_link_status_e connection_status = CRSF_STATUS_DISCONNECTED; // 遥控器连接状态
 

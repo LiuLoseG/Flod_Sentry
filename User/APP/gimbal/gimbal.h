@@ -41,6 +41,24 @@
 // 大pitch下降时小轴回中目标的单周期最大变化量，避免目标角度突变造成冲击。
 #define GIMBAL_SMALL_PITCH_RETURN_STEP_RAD 0.0051f
 
+// 小yaw前馈参考世界系角速度限幅, rad/s (与 big yaw 目标角速度限幅 ±3.0 一致)
+#define GIMBAL_SMALL_YAW_FF_REF_LIMIT 3.0f
+
+// 小yaw前馈参考角加速度限幅, rad/s^2 (与 small_yaw_ff_tracker_config.max_accel_rad_s2 一致)
+#define GIMBAL_SMALL_YAW_FF_REF_ACCEL_LIMIT 8.0f
+
+// 判定小yaw目标接近行程限位的余量, rad (限幅后等于边界时关闭前馈)
+#define GIMBAL_SMALL_YAW_FF_LIMIT_MARGIN_RAD 0.001f
+
+// 小pitch前馈参考角速度限幅, rad/s (与 small_pitch_ff_tracker_config.max_rate_rad_s 一致)
+#define GIMBAL_SMALL_PITCH_FF_REF_LIMIT 3.0f
+
+// 小pitch前馈参考角加速度限幅, rad/s^2 (与 small_pitch_ff_tracker_config.max_accel_rad_s2 一致)
+#define GIMBAL_SMALL_PITCH_FF_REF_ACCEL_LIMIT 8.0f
+
+// 判定小pitch目标接近行程限位的余量, rad
+#define GIMBAL_SMALL_PITCH_FF_LIMIT_MARGIN_RAD 0.001f
+
 /**
  * @brief 云台模式枚举
  */
@@ -83,8 +101,8 @@ typedef struct
     float yaw_omega;          // 目标偏航角速度
     float pitch_omega;        // 目标俯仰角速度
 
-    float yaw_torque;         // 目标偏航力矩
-    float pitch_torque;       // 目标俯仰力矩
+    float yaw_accel;         // 目标偏航加速度
+    float pitch_accel;       // 目标俯仰加速度
 } gimbal_input_control_t;
 
 /**
@@ -139,6 +157,16 @@ typedef struct
 } gimbal_joint_dynamics_feedforward_t;
 
 /**
+ * @brief 单轴前馈参考状态结构体
+ */
+typedef struct
+{
+    float ref_omega;   // 期望角速度参考, rad/s, 来自操作/自瞄前馈而非角度环反馈
+    float ref_accel;   // 期望角加速度参考, rad/s^2, 来自自瞄前馈, 用于惯性项 J*acc
+    bool ref_valid;    // 前馈参考有效
+} gimbal_ff_ref_t;
+
+/**
  * @brief 云台自瞄低通滤波器结构体
  */
 typedef struct
@@ -149,8 +177,8 @@ typedef struct
     low_pass_filter_class yaw_omega;
     low_pass_filter_class pitch_omega;
 
-    low_pass_filter_class yaw_torque;
-    low_pass_filter_class pitch_torque;
+    low_pass_filter_class yaw_accel;
+    low_pass_filter_class pitch_accel;
 } gimbal_pc_filter_t;
 
 /**
@@ -160,8 +188,10 @@ typedef struct
 {
     // 底盘角速度补偿前馈低通滤波器(大yaw的底盘转动角度补偿量)
     low_pass_filter_class chassis_angular;
-    // 小yaw轴前馈角速度低通滤波器(大yaw转动力矩补偿量)
+    // 小yaw轴前馈角速度低通滤波器(期望头部世界系角速度 - 大yaw级实测角速度)
     low_pass_filter_class small_yaw_omega;
+    // 小pitch轴前馈角速度低通滤波器(期望小pitch角速度参考, 无上游共轴耦合)
+    low_pass_filter_class small_pitch_omega;
     // 大yaw轴前馈角速度低通滤波器(手动模式下展开状态的大yaw转动角速度补偿量)
     low_pass_filter_class big_yaw_omega;
 } gimbal_ffd_filter_t;
@@ -237,8 +267,6 @@ typedef struct
     // 控制量目标值   
     gimbal_observate_control_t target_val;  
 
-    // 前馈量     
-    gimbal_motor_feedforward_t ffd_val;  
     // 前馈滤波量
     gimbal_motor_feedforward_t ffd_fil_val;  
 
@@ -280,6 +308,10 @@ typedef struct
 
     // 云台关节动力学前馈量
     gimbal_joint_dynamics_feedforward_t joint_dynamics_ffd;
+
+    // 小yaw / 小pitch前馈参考状态
+    gimbal_ff_ref_t small_yaw_ff_ref;
+    gimbal_ff_ref_t small_pitch_ff_ref;
 
 /*------------------------------------重力/摩擦力+系统辨识参数----------------------------------------*/
     gimbal_identification_t ident_small_yaw;
