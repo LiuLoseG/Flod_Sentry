@@ -40,9 +40,10 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${TARGET_FLAGS}")
 set(CMAKE_ASM_FLAGS "${CMAKE_C_FLAGS} -x assembler-with-cpp -MP")
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -fdata-sections -ffunction-sections")
 
-set(CMAKE_C_FLAGS_DEBUG "-Og -g3")
+# -g2 保留完整行号/类型调试信息；-g3 会额外写入宏定义，使每个 .obj 膨胀约 13 倍，拖慢编译、链接及杀毒实时扫描
+set(CMAKE_C_FLAGS_DEBUG "-Og -g2")
 set(CMAKE_C_FLAGS_RELEASE "-Oz -g0")
-set(CMAKE_CXX_FLAGS_DEBUG "-Og -g3")
+set(CMAKE_CXX_FLAGS_DEBUG "-Og -g2")
 set(CMAKE_CXX_FLAGS_RELEASE "-Oz -g0")
 
 set(CMAKE_CXX_FLAGS "${CMAKE_C_FLAGS} -fno-rtti -fno-exceptions -fno-threadsafe-statics")
