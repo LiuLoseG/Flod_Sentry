@@ -1,5 +1,4 @@
 {
-    "cmake.cmakePath": "D:\\install\\STM32CubleCLT\\STM32CubeCLT_1.21.0\\CMake\\bin\\cmake.exe",
     "cmake.preferredGenerators": [
         "Ninja"
     ],

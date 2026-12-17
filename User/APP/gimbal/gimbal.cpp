@@ -31,7 +31,7 @@
 #include <cstring>
 
 // FreeRTOS
-#include "freertos.h"
+#include "FreeRTOS.h"
 #include "cmsis_os2.h"
 
 // 云台总结构体

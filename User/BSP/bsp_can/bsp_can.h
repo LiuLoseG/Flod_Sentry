@@ -1,7 +1,7 @@
 #pragma once
 
 #include "fdcan.h"
-#include "stm32H7xx_hal.h"
+#include "stm32h7xx_hal.h"
 #include "main.h"
 
 #define CAN_SUCCESS     1
