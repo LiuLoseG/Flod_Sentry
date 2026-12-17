@@ -39,8 +39,27 @@ typedef enum
 typedef enum
 {
     PC_Super_Capacitor_Disable = 0x00, // 超级电容关闭
-    PC_Super_Capacitor_Enable = 0x10,  // 超级电容开启
+    PC_Super_Capacitor_Enable = 0x20,  // 超级电容开启
 } pc_super_capacitor_e;
+
+/**
+ * @brief 导航控制云台控制权限
+ */
+typedef enum
+{
+    PC_Gimbal_Control_Auto_Aim = 0x00,   // 自瞄控制, 导航不参与控制
+    PC_Gimbal_Control_Navigation = 0x10, // 导航控制
+} pc_gimbal_control_e;
+
+/**
+ * @brief 自瞄云台控制模式
+ */
+typedef enum
+{
+    PC_Auto_Aim_Control_None = 0x00,        // 不控制
+    PC_Auto_Aim_Control_Gimbal = 0x01,      // 控云台不开火
+    PC_Auto_Aim_Control_Gimbal_Fire = 0x02, // 控云台且开火
+} pc_auto_aim_control_e;
 
 /**
  * @brief 导航控制云台折叠状态
@@ -57,7 +76,7 @@ typedef enum
  */
 typedef struct __attribute__((__packed__))
 {
-    // 控制模式，0:不控制 1:控云台不开火 2:控云台且开火
+    // 控制模式, 0:不控制 1:控云台不开火 2:控云台且开火
     uint8_t control_mode;
     // 目标角度、前馈角速度、前馈加速度
     float target_yaw_angle;
@@ -83,10 +102,12 @@ typedef struct __attribute__((__packed__))
     float control_vw;
     // 大yaw控制角度(单位: rad), 只有云台折叠状态下才交给导航控制
     float control_big_yaw;
-    // 模式状态: 高4位 0x00 超级电容关 / 0x10 超级电容开
-    //           低4位 0x00 云台折叠 / 0x01 云台展开
+    // 模式状态(各位按位或):
+    //   高4位: 超电控制开关 0x00 超级电容关 / 0x20 超级电容开
+    //          | 云台控制权限 0x10 导航控制 / 0x00 自瞄控制(导航不参与控制)
+    //   低4位: 云台折叠状态 0x00 云台折叠 / 0x01 云台展开
     uint8_t mode_status;
-    // 底盘控制方式, 见 chassis_control_method_e
+    // 底盘控制方式
     uint8_t chassis_control_method;
 } auto_move_data_t;
 
@@ -156,7 +177,8 @@ public:
     inline PC_Connection_Status_t get_status() const;
 
     // 解包后的数据读取
-    inline uint8_t get_control_mode() const;
+    inline pc_auto_aim_control_e get_control_mode() const;
+    
     inline float get_yaw_angle() const;
     inline float get_ff_yaw_w() const;
     inline float get_ff_yaw_a() const;
@@ -192,12 +214,16 @@ protected:
     // 解包后的自瞄数据结构体
     auto_aim_data_t rx_data; 
 
-    float now_yaw_angle;
-    float now_ff_yaw_w;
-    float now_ff_yaw_a;
-    float now_pitch_angle;
-    float now_ff_pitch_w;
-    float now_ff_pitch_a;
+    // 解包后云台控制模式
+    pc_auto_aim_control_e auto_aim_control_mode = PC_Auto_Aim_Control_None;
+
+    float now_yaw_angle = 0.0f;
+    float now_ff_yaw_w = 0.0f;
+    float now_ff_yaw_a = 0.0f;
+    
+    float now_pitch_angle = 0.0f;
+    float now_ff_pitch_w = 0.0f;
+    float now_ff_pitch_a = 0.0f;
 };
 
 /*----------------------------------------导航通讯类----------------------------------------*/
@@ -210,7 +236,7 @@ class mcu_to_pc_navigation_class
 {
 public:
 
-    void init(const uint8_t &__cmd_id = 0x02, const uint8_t &__data_len = 13, const uint16_t &__transmit_frequency = 1000);
+    void init(const uint8_t &__cmd_id = 0x02, const uint8_t &__data_len = 14, const uint16_t &__transmit_frequency = 1000);
 
     inline void get_time_stamp(uint32_t &__time_stamp) const;
 
@@ -219,6 +245,7 @@ public:
     inline void set_transmit_frequency(const uint16_t &__transmit_frequency);
 
     inline void chassis_state_update(const uint8_t &__chassis_state);
+    inline void error_code_update(const uint8_t &__error_code);
     void chassis_odometry_data_update(const float &__chassis_vx, const float &__chassis_vy, const float &__chassis_vw);
 
     void transmit_data(void);
@@ -229,7 +256,7 @@ protected:
     const uint8_t Sof_Header = 0x5A; 
 
     // 数据长度(只计算数据段的长度，帧头、数据长度、数据ID、CRC16不计入)
-    uint8_t data_len = 13; 
+    uint8_t data_len = 14; 
     // 数据命令ID
     uint16_t cmd_id = 0x02;
     // 发送频率(默认1000Hz)
@@ -247,6 +274,9 @@ protected:
 
     // 高4位: 0x00 失能 / 0x10 遥控器控制 / 0x20 导航控制, 低4位: 0x02 云台pitch展开 / 0x01 云台折叠展开过程 / 0x00 云台折叠
     uint8_t chassis_state = 0;
+
+    // 哨兵问题状态码, 用于向上位机发送哨兵的当前状况和问题情况(保留)
+    uint8_t error_code = 0;
 };
 
 /**
@@ -270,6 +300,7 @@ public:
 
     inline chassis_control_method_e get_chassis_control_method() const;
     inline pc_super_capacitor_e get_super_capacitor_status() const;
+    inline pc_gimbal_control_e get_gimbal_control_authority() const;
     inline pc_fold_state_e get_nav_fold_state() const;
 
     inline void set_cmd_id(const uint8_t &__cmd_id);
@@ -305,6 +336,8 @@ protected:
 
     // 解包后超级电容状态
     pc_super_capacitor_e super_capacitor_status = PC_Super_Capacitor_Disable;
+    // 解包后云台控制权限
+    pc_gimbal_control_e gimbal_control_authority = PC_Gimbal_Control_Auto_Aim;
     // 解包后云台折叠状态
     pc_fold_state_e chassis_nav_gimbal_state = PC_Gimbal_Folded;
 
@@ -386,11 +419,11 @@ inline void pc_to_mcu_vision_class::set_data_len(const uint8_t &__data_len)
 
 /**
  * @brief 获取PC到MCU的自瞄视觉数据传输类的控制模式
- * @retval uint8_t: 
+ * @retval pc_auto_aim_control_e: 解包时已校验, 非法值返回不控制
  */
-inline uint8_t pc_to_mcu_vision_class::get_control_mode() const
+inline pc_auto_aim_control_e pc_to_mcu_vision_class::get_control_mode() const
 {
-    return rx_data.control_mode;
+    return auto_aim_control_mode;
 }
 
 /**
@@ -502,6 +535,15 @@ inline void mcu_to_pc_navigation_class::chassis_state_update(const uint8_t &__ch
 }
 
 /**
+ * @brief 设置MCU到PC的导航数据传输类的哨兵问题状态码
+ * @param __error_code 哨兵问题状态码
+ */
+inline void mcu_to_pc_navigation_class::error_code_update(const uint8_t &__error_code)
+{
+    error_code = __error_code;
+}
+
+/**
  * @brief 获取PC到MCU的导航数据传输类的连接状态(离线检查)
  * @retval PC_Connection_Status_t: 
  */
@@ -589,6 +631,15 @@ inline chassis_control_method_e pc_to_mcu_navigation_class::get_chassis_control_
 inline pc_super_capacitor_e pc_to_mcu_navigation_class::get_super_capacitor_status() const
 {
     return super_capacitor_status;
+}
+
+/**
+ * @brief 获取PC到MCU的导航数据传输类的云台控制权限
+ * @retval pc_gimbal_control_e: 解包时已校验, 非法值返回自瞄控制(导航不参与)
+ */
+inline pc_gimbal_control_e pc_to_mcu_navigation_class::get_gimbal_control_authority() const
+{
+    return gimbal_control_authority;
 }
 
 /**

@@ -120,9 +120,9 @@ void shoot_update_mode(void)
     // 卡弹状态机计算
     shoot.jamming_fsm.fsm_calculate_callback();  // 卡弹状态机计算
 
-    switch (shoot.crsf->get_left_toggle())
+    switch (shoot.decision->get_now_method())
     {
-        case CRSF_SWITCH_UP:
+        case Robot_Method_Auto:
         {
             shoot.now_method = Shoot_Method_Auto;
 
@@ -142,7 +142,7 @@ void shoot_update_mode(void)
             break;
         }
         
-        case CRSF_SWITCH_MID:
+        case Robot_Method_Remote:
         {
             shoot.now_method = Shoot_Method_Manual;
             
@@ -169,7 +169,7 @@ void shoot_update_mode(void)
             break;
         }
 
-        case CRSF_SWITCH_DOWN:
+        case Robot_Method_Disable:
         {
             shoot.now_method = Shoot_Method_Zero_Force;
             shoot.now_mode = Shoot_Disable;
@@ -476,7 +476,7 @@ void shoot_motor_calculate(void)
     // 拨盘电机控制计算
     shoot.trigger_motor.internal_calculate_callback(); 
 
-    bsp_can_1_to_4_transmit(&hfdcan2, 0x200, can2_0x200_tx_data, Can_Transmit_Frequency_Div1);
+    // bsp_can_1_to_4_transmit(&hfdcan2, 0x200, can2_0x200_tx_data, Can_Transmit_Frequency_Div1);
 }
 
 /**

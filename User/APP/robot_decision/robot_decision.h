@@ -31,6 +31,31 @@ typedef enum
     Robot_Fsm_Fire_Status_Repeat,           // 连发状态
 } robot_fsm_fire_e;
 
+// 机器人控制模式枚举
+typedef enum
+{
+    Robot_Method_Disable = 0,      // 机器人失能模式
+    Robot_Method_Remote = 1,       // 机器人遥控器模式
+    Robot_Method_Auto = 2,         // 机器人自动模式
+} robot_method_e;
+
+// 机器人云台自瞄模式枚举
+typedef enum
+{
+    Robot_Auto_Aim_Disable = 0,      // 自瞄关闭
+    Robot_Auto_Aim_Follow = 1,       // 自瞄跟随
+    Robot_Auto_Aim_Scan = 2,         // 自瞄扫描
+} robot_auto_aim_mode_e;
+
+// 机器人底盘控制状态枚举
+typedef enum
+{
+    Robot_Chassis_Mode_Disable = 0x00,      // 底盘失能
+    Robot_Chassis_Mode_Follow = 0x01,       // 底盘跟随
+    Robot_Chassis_Mode_Rotate = 0x02,       // 底盘小陀螺
+    Robot_Chassis_Mode_Free = 0x03,         // 底盘自由
+} robot_chassis_mode_e;
+
 /*-------------------------发射机构用于决策的源数据--------------------------------*/
 
 // 发射机构热量检测数据
@@ -165,6 +190,22 @@ public:
 
     inline void set_gimbal_for_chassis_offset(float __offset_yaw); // 设置云台对底盘的偏航角度补偿量
 
+    inline bool get_flod_state() const; // 获取云台折叠状态
+
+    inline float get_rc_yaw_angle_increment() const; // 获取手动模式云台偏航角度增量
+
+    inline float get_rc_pitch_angle() const; // 获取手动模式云台俯仰角度增量
+
+    inline robot_method_e get_now_method() const; // 获取当前机器人控制模式
+
+    inline robot_auto_aim_mode_e get_now_auto_aim_mode() const; // 获取当前机器人自瞄模式
+
+    inline robot_chassis_mode_e get_now_chassis_mode() const; // 获取当前机器人底盘控制模式
+
+    void data_transmission_update(); // MCU到PC的视觉数据传输更新
+
+    void control_calculate_callback(); // 机器人数据控制源数据更新
+
 protected:
     // 初始化相关常量
 
@@ -188,6 +229,19 @@ protected:
     float heat_maximum = 260.0f;  
 
     // 读变量
+
+    // 当前机器人控制模式
+    robot_method_e now_method = Robot_Method_Disable;  
+    // 当前机器人自瞄模式
+    robot_auto_aim_mode_e now_auto_aim_mode = Robot_Auto_Aim_Disable;  
+    // 机器人底盘控制状态枚举
+    robot_chassis_mode_e now_chassis_mode = Robot_Chassis_Mode_Disable;
+
+    bool flod_state = false;  // 云台折叠状态, true: 展开, false: 折叠
+
+    float rc_yaw_angle_increment = 0.0f;  // 手动模式云台偏航角度增量(单位: rad)
+    float rc_pitch_angle = 0.0f;          // 手动模式云台俯仰角度增量(单位: rad)
+
 };
 
 /**
@@ -249,6 +303,60 @@ inline float robot_decision_class::get_gimbal_for_chassis_offset() const
 inline void robot_decision_class::set_gimbal_for_chassis_offset(float __offset_yaw)
 {
     gimbal_for_chassis_offset = __offset_yaw;
+}
+
+/**
+ * @brief 获取云台折叠状态
+ * @retval bool: true 展开, false 折叠
+ */
+inline bool robot_decision_class::get_flod_state() const
+{
+    return flod_state;
+}
+
+/**
+ * @brief 获取手动模式云台偏航角度增量
+ * @retval float: 偏航角度增量(单位: rad)
+ */
+inline float robot_decision_class::get_rc_yaw_angle_increment() const
+{
+    return rc_yaw_angle_increment;
+}
+
+/**
+ * @brief 获取手动模式云台俯仰角度增量
+ * @retval float: 俯仰角度增量(单位: rad)
+ */
+inline float robot_decision_class::get_rc_pitch_angle() const
+{
+    return rc_pitch_angle;
+}
+
+/**
+ * @brief 获取当前机器人控制模式
+ * @retval robot_method_e: 当前机器人控制模式
+ */
+inline robot_method_e robot_decision_class::get_now_method() const
+{
+    return now_method;
+}
+
+/**
+ * @brief 获取当前机器人自瞄模式
+ * @retval robot_auto_aim_mode_e: 当前机器人自瞄模式
+ */
+inline robot_auto_aim_mode_e robot_decision_class::get_now_auto_aim_mode() const
+{
+    return now_auto_aim_mode;
+}
+
+/**
+ * @brief 获取当前机器人底盘控制模式
+ * @retval robot_chassis_mode_e: 当前机器人底盘控制模式
+ */
+inline robot_chassis_mode_e robot_decision_class::get_now_chassis_mode() const
+{
+    return now_chassis_mode;
 }
 
 extern shoot_decision_source_t shoot_decision_source;  

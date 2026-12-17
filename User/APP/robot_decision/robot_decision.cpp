@@ -63,6 +63,7 @@ void robot_decision_init(void)
     SAFE_DAEMON_PROCESS_REGISTER_AS("pc_navigation", robot_decision.pc_to_mcu_nav, PC_Connection_Status_Enable, SAFE_DAEMON_PROCESS_PERIOD_SENSOR_MS);
     SAFE_DAEMON_PROCESS_REGISTER_AS("can_board_communication", robot_decision.can_board_communication, Board_Connection_Status_Enable, SAFE_DAEMON_PROCESS_PERIOD_SENSOR_MS);
     SAFE_DAEMON_PROCESS_REGISTER_AS("hi12_imu", hi12_data, HI12_Connection_Status_Enable, SAFE_DAEMON_PROCESS_PERIOD_SENSOR_MS);
+    SAFE_DAEMON_PROCESS_REGISTER_AS("remote_control", crsf_tbd, CRSF_Connection_Status_Enable, SAFE_DAEMON_PROCESS_PERIOD_SENSOR_MS);
 
     // 注册can板间通讯接收回调函数
     can_distribution_register(3, 0x16, can_comm_board_rx_client);  
@@ -227,59 +228,193 @@ void robot_fire_fsm_class::fsm_calculate_callback()
     }
 }
 
+/*--------------------------机器人总控制数据更新--------------------------------*/
+
+/**
+ * @brief 机器人数据控制源数据更新
+ * @note 由于机器人的数据决策来源有多种, 需要在此函数中统一更新控制数据
+ */
+void robot_decision_class::control_calculate_callback(void)
+{
+    // 遥控器连接状态
+    if (crsf->get_status() == CRSF_Connection_Status_Enable)
+    {
+        // 自动模式
+        switch (crsf->get_left_toggle())
+        {
+            case CRSF_SWITCH_TRIG_MID_UP:               // 中拨→上拨过渡
+            case CRSF_SWITCH_UP:                        // 左拨动开关上拨
+            {
+                now_method = Robot_Method_Auto;
+                now_chassis_mode = (robot_chassis_mode_e)(pc_to_mcu_nav.get_chassis_control_method());  // 底盘控制方式跟随PC导航数据
+
+                if(pc_to_mcu_nav.get_nav_fold_state() == PC_Gimbal_Folded)
+                {
+                    flod_state = false;  // 云台折叠状态: 折叠
+                }
+                else
+                {
+                    flod_state = true;  // 云台折叠状态: 展开
+                }
+
+                now_auto_aim_mode = Robot_Auto_Aim_Disable;  // 自瞄模式初始化为关闭
+                if(pc_to_mcu_nav.get_gimbal_control_authority() == PC_Gimbal_Control_Navigation)
+                {
+                    now_auto_aim_mode = Robot_Auto_Aim_Scan;     // 导航模式
+                }
+
+                else
+                {
+                    if(pc_to_mcu_aim.get_control_mode() == PC_Auto_Aim_Control_None)
+                    {
+                        now_auto_aim_mode = Robot_Auto_Aim_Scan;  // 自瞄模式: 自瞄没有识别到目标，进行搜索模式寻找目标
+                    }
+
+                    else if(pc_to_mcu_aim.get_control_mode() == PC_Auto_Aim_Control_Gimbal)
+                    {
+                        now_auto_aim_mode = Robot_Auto_Aim_Follow; // 自瞄模式: 自瞄找到识别到目标，进行自瞄跟踪
+                    }
+
+                    else // 控云台开火
+                    {
+                        now_auto_aim_mode = Robot_Auto_Aim_Follow;
+                    }
+                }
+
+                break;
+            }
+
+            // 手动模式
+            case CRSF_SWITCH_TRIG_UP_MID:               // 上拨→中拨过渡
+            case CRSF_SWITCH_TRIG_DOWN_MID:             // 下拨→中拨过渡
+            case CRSF_SWITCH_MID:                       // 左拨动开关中拨
+            {
+                now_method = Robot_Method_Remote;
+
+                // 云台折叠状态
+                if(crsf->get_left_switch() == CRSF_SWITCH_FREE)
+                {
+                    flod_state = true;  // 云台折叠状态: 展开
+                }
+                else
+                {
+                    flod_state = false;  // 云台折叠状态: 折叠
+                }
+
+                // 底盘控制模式
+                switch (crsf->get_right_toggle())
+                {
+                    case CRSF_SWITCH_TRIG_MID_UP:
+                    case CRSF_SWITCH_UP:
+                    {
+                        now_chassis_mode = Robot_Chassis_Mode_Rotate;  // 小陀螺模式
+                        break;
+                    }
+
+                    case CRSF_SWITCH_TRIG_UP_MID:
+                    case CRSF_SWITCH_TRIG_DOWN_MID:
+                    case CRSF_SWITCH_MID:
+                    {
+                        now_chassis_mode = Robot_Chassis_Mode_Follow;  // 跟随模式
+                        break;
+                    }
+
+                    case CRSF_SWITCH_TRIG_MID_DOWN:
+                    case CRSF_SWITCH_DOWN:
+                    {
+                        now_chassis_mode = Robot_Chassis_Mode_Free;  // 自由模式
+                        break;
+                    }
+                    
+                    default:
+                    {
+                        now_chassis_mode = Robot_Chassis_Mode_Disable;  // 失能模式
+                        break;
+                    }
+                }
+                break;
+            }
+
+            // 失能模式
+            case CRSF_SWITCH_TRIG_MID_DOWN:             // 中拨→下拨过渡
+            case CRSF_SWITCH_DOWN:                      // 左拨动开关下拨
+            {
+                now_method = Robot_Method_Disable;
+                now_chassis_mode = Robot_Chassis_Mode_Disable;
+                now_auto_aim_mode = Robot_Auto_Aim_Disable;
+                break;
+            }
+
+            default:
+            {
+                now_method = Robot_Method_Disable;
+                now_chassis_mode = Robot_Chassis_Mode_Disable;
+                now_auto_aim_mode = Robot_Auto_Aim_Disable;
+                break;
+            } 
+        }
+
+        rc_yaw_angle_increment = basic_math_dead_constrain(crsf->get_left_y(), -1.0f, 1.0f, 0.065f) * SMALL_YAW_ANGLE_INCREMENT_RATION;
+        rc_pitch_angle = basic_math_dead_constrain(crsf->get_left_x() * SMALL_PITCH_MAX_OFFSET, SMALL_PITCH_MIN_OFFSET, SMALL_PITCH_MAX_OFFSET, 0.01f);
+    }
+
+    else
+    {
+        rc_yaw_angle_increment = 0.0f;
+        rc_pitch_angle = 0.0f;
+        flod_state = false;
+        
+        now_method = Robot_Method_Disable;
+        now_chassis_mode = Robot_Chassis_Mode_Disable;
+        now_auto_aim_mode = Robot_Auto_Aim_Disable;
+    }
+}
+
 /*--------------------------机器人传输数据(USB/CAN)更新(PC/底盘)--------------------------------*/
 
 /**
  * @brief 机器人数据传输更新
  */
-void robot_data_transmission_update(void)
+void robot_decision_class::data_transmission_update(void)
 {
     uint8_t temp_mode = 0x00;       // 板间通讯模式
     float temp_vx = 0.0f, temp_vy = 0.0f, temp_vz = 0.0f, temp_yaw = 0.0f;
     uint8_t temp_nav_state = 0x00;  // 导航状态
 
 /*---------------------------------------------------------自瞄数据更新----------------------------------------------------------------------*/
-    robot_decision.mcu_to_pc_aim.enemy_color_data_update(2);
-    robot_decision.mcu_to_pc_aim.bullet_data_update(20.0f, robot_decision.heat_fsm.get_totol_ammunition_num());
-    // robot_decision.mcu_to_pc_aim.imu_data_update(robot_decision.hi12_imu->quat_w(), robot_decision.hi12_imu->quat_x(), robot_decision.hi12_imu->quat_y(), robot_decision.hi12_imu->quat_z(), 
-    //                                             robot_decision.hi12_imu->yaw() * BASIC_MATH_DEG_TO_RAD, robot_decision.hi12_imu->gyr_z() * BASIC_MATH_DEG_TO_RAD, 
-    //                                             robot_decision.hi12_imu->roll()* BASIC_MATH_DEG_TO_RAD, robot_decision.hi12_imu->gyr_y() * BASIC_MATH_DEG_TO_RAD);
+    mcu_to_pc_aim.enemy_color_data_update(2);
+    mcu_to_pc_aim.bullet_data_update(20.0f, heat_fsm.get_totol_ammunition_num());
+    // mcu_to_pc_aim.imu_data_update(hi12_imu->quat_w(), hi12_imu->quat_x(), hi12_imu->quat_y(), hi12_imu->quat_z(), 
+    //                                             hi12_imu->yaw() * BASIC_MATH_DEG_TO_RAD, hi12_imu->gyr_z() * BASIC_MATH_DEG_TO_RAD, 
+    //                                             hi12_imu->roll()* BASIC_MATH_DEG_TO_RAD, hi12_imu->gyr_y() * BASIC_MATH_DEG_TO_RAD);
 
-    robot_decision.mcu_to_pc_aim.imu_data_update(robot_decision.hi12_imu->quat_w(), robot_decision.hi12_imu->quat_x(), robot_decision.hi12_imu->quat_y(), robot_decision.hi12_imu->quat_z(), 
-                                                robot_decision.hi12_imu->yaw() * BASIC_MATH_DEG_TO_RAD, gimbal_decision_source.vision_gyr_z, 
-                                                robot_decision.hi12_imu->roll()* BASIC_MATH_DEG_TO_RAD, robot_decision.hi12_imu->gyr_y() * BASIC_MATH_DEG_TO_RAD);
+    mcu_to_pc_aim.imu_data_update(hi12_imu->quat_w(), hi12_imu->quat_x(), hi12_imu->quat_y(), hi12_imu->quat_z(), 
+                                                hi12_imu->yaw() * BASIC_MATH_DEG_TO_RAD, gimbal_decision_source.vision_gyr_z, 
+                                                hi12_imu->roll()* BASIC_MATH_DEG_TO_RAD, hi12_imu->gyr_y() * BASIC_MATH_DEG_TO_RAD);
 
 /*---------------------------------------------------------导航数据更新----------------------------------------------------------------------*/
-    switch(robot_decision.crsf->get_left_toggle())
+    // 高4位机器人控制模式: 0x00 失能 / 0x10 遥控器控制 / 0x20 自动模式
+    switch (get_now_method())
     {
-        case CRSF_SWITCH_TRIG_MID_UP:               // 中拨→上拨过渡
-        case CRSF_SWITCH_UP:                        // 左拨动开关上拨
+        case Robot_Method_Auto:
         {
             temp_nav_state = 0x20;   // 导航状态: 自动模式
             break;
         }
 
-        case CRSF_SWITCH_TRIG_UP_MID:               // 上拨→中拨过渡
-        case CRSF_SWITCH_TRIG_DOWN_MID:             // 下拨→中拨过渡
-        case CRSF_SWITCH_MID:                       // 左拨动开关中拨
+        case Robot_Method_Remote:
         {
             temp_nav_state = 0x10;   // 导航状态: 遥控器控制
             break;
         }
 
-        case CRSF_SWITCH_TRIG_MID_DOWN:             // 中拨→下拨过渡
-        case CRSF_SWITCH_DOWN:                      // 左拨动开关下拨
+        case Robot_Method_Disable:
+        default:
         {
             temp_nav_state = 0x00;   // 导航状态: 失能
             break;
         }
-
-        default:
-        {
-            temp_nav_state = 0x00;
-            break;
-        }
-    }   
+    }
 
     if(gimbal_decision_source.big_pitch_state == 2)
     {
@@ -296,105 +431,48 @@ void robot_data_transmission_update(void)
         temp_nav_state |= 0x00;   // 导航状态: 云台折叠
     }
 
-    robot_decision.mcu_to_pc_nav.chassis_state_update(temp_nav_state);
+    mcu_to_pc_nav.chassis_state_update(temp_nav_state);
 
     // 发送底盘轮速里程计的数据 
-    if(robot_decision.can_board_communication.is_chassis_data_fresh(robot_decision.Can_Board_Fresh_Time))
+    if(can_board_communication.is_chassis_data_fresh(Can_Board_Fresh_Time))
     {
-        robot_decision.mcu_to_pc_nav.chassis_odometry_data_update(robot_decision.can_board_communication.get_chassis_vx(), 
-                                                                  robot_decision.can_board_communication.get_chassis_vy(), 
-                                                                  robot_decision.can_board_communication.get_chassis_vw());
+        mcu_to_pc_nav.chassis_odometry_data_update(can_board_communication.get_chassis_vx(), 
+                                                                  can_board_communication.get_chassis_vy(), 
+                                                                  can_board_communication.get_chassis_vw());
     }
     else
     {   
         // 不新鲜的数据置零
-        robot_decision.mcu_to_pc_nav.chassis_odometry_data_update(0.0f, 0.0f, 0.0f);
+        mcu_to_pc_nav.chassis_odometry_data_update(0.0f, 0.0f, 0.0f);
     }
+
+    mcu_to_pc_nav.error_code_update(0.0f);
 
 /*---------------------------------------------------------板间通讯数据更新----------------------------------------------------------------------*/
-    switch(robot_decision.crsf->get_left_toggle())
+    // 高4位机器人控制模式(now_method: 0x00失能/0x10遥控/0x20自动), 低4位底盘控制模式(now_chassis_mode)
+    temp_mode = (uint8_t)(((uint8_t)get_now_method() << 4) | (uint8_t)get_now_chassis_mode());
+
+    // 速度指令来源根据机器人控制模式选择: 自动模式使用PC导航目标, 遥控器模式使用遥控器摇杆, 失能模式置零
+    switch (get_now_method())
     {
-        case CRSF_SWITCH_TRIG_MID_UP:               // 中拨→上拨过渡
-        case CRSF_SWITCH_UP:                        // 左拨动开关上拨
+        case Robot_Method_Auto:
         {
-            // 导航自动模式: 高4位固定为0x20, 低4位底盘控制方式跟随PC导航数据
-            // PC离线时 alive_check 已将其复位为无力模式
-            temp_mode = (uint8_t)(0x20 | (uint8_t)robot_decision.pc_to_mcu_nav.get_chassis_control_method());
+            temp_vx = basic_math_constrain(pc_to_mcu_nav.get_target_vx(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED);  // 前进/后退速度
+            temp_vy = basic_math_constrain(pc_to_mcu_nav.get_target_vy(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED);  // 左移/右移速度
+            temp_vz = basic_math_constrain(pc_to_mcu_nav.get_target_vw(), -CHASSIS_MAX_ROTATE_SPEED, CHASSIS_MAX_ROTATE_SPEED);  // 旋转速度
             break;
         }
 
-        case CRSF_SWITCH_TRIG_UP_MID:               // 上拨→中拨过渡
-        case CRSF_SWITCH_TRIG_DOWN_MID:             // 下拨→中拨过渡
-        case CRSF_SWITCH_MID:                       // 左拨动开关中拨
+        case Robot_Method_Remote:
         {
-            temp_mode = 0x10;   // 机器人模式: 手动模式
-            switch (robot_decision.crsf->get_right_toggle()) 
-            {
-                case CRSF_SWITCH_TRIG_MID_UP:               // 中拨→上拨过渡
-                case CRSF_SWITCH_UP:                        // 右拨动开关上拨
-                {
-                    temp_mode |= 0x02;   // 机器人模式: 小陀螺模式
-                    break;
-                }
-
-                case CRSF_SWITCH_TRIG_UP_MID:               // 上拨→中拨过渡
-                case CRSF_SWITCH_TRIG_DOWN_MID:             // 下拨→中拨过渡
-                case CRSF_SWITCH_MID:                       // 右拨动开关中拨
-                {
-                    temp_mode |= 0x01;   // 机器人模式: 跟随模式
-                    break;
-                }
-
-                case CRSF_SWITCH_TRIG_MID_DOWN:             // 中拨→下拨过渡
-                case CRSF_SWITCH_DOWN:                      // 右拨动开关下拨
-                {
-                    temp_mode |= 0x00;   // 机器人模式: 无力模式
-                    break;
-                }
-
-                default:
-                {
-                    temp_mode |= 0x00;   // 机器人模式: 无力模式
-                    break;
-                }
-            }
+            temp_vx = crsf->get_right_x() * CHASSIS_MAX_MOVE_SPEED;  // 前进/后退速度
+            temp_vy = crsf->get_right_y() * CHASSIS_MAX_MOVE_SPEED;  // 左移/右移速度
+            temp_vz = crsf->get_left_wheel() * CHASSIS_MAX_ROTATE_SPEED;  // 旋转速度
             break;
         }
 
-        case CRSF_SWITCH_TRIG_MID_DOWN:             // 中拨→下拨过渡
-        case CRSF_SWITCH_DOWN:                      // 左拨动开关下拨
-        {
-            temp_mode = 0x00;   // 机器人模式: 无力模式
-            break;
-        }
-
+        case Robot_Method_Disable:
         default:
-        {
-            temp_mode = 0x00;   // 机器人模式: 无力模式
-            break;
-        }
-    }
-
-    // 速度指令来源根据控制模式选择: 导航模式使用PC导航目标, 遥控器模式使用遥控器摇杆, 失能模式置零
-    switch((temp_mode >> 4) & 0xF)
-    {
-        case 0x2:   // 导航控制模式
-        {
-            temp_vx = basic_math_constrain(robot_decision.pc_to_mcu_nav.get_target_vx(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED);  // 前进/后退速度
-            temp_vy = basic_math_constrain(robot_decision.pc_to_mcu_nav.get_target_vy(), -CHASSIS_MAX_MOVE_SPEED, CHASSIS_MAX_MOVE_SPEED);  // 左移/右移速度
-            temp_vz = basic_math_constrain(robot_decision.pc_to_mcu_nav.get_target_vw(), -CHASSIS_MAX_ROTATE_SPEED, CHASSIS_MAX_ROTATE_SPEED);  // 旋转速度
-            break;
-        }
-
-        case 0x1:   // 遥控器控制模式
-        {
-            temp_vx = robot_decision.crsf->get_right_x() * CHASSIS_MAX_MOVE_SPEED;  // 前进/后退速度
-            temp_vy = robot_decision.crsf->get_right_y() * CHASSIS_MAX_MOVE_SPEED;  // 左移/右移速度
-            temp_vz = robot_decision.crsf->get_left_wheel() * CHASSIS_MAX_ROTATE_SPEED;  // 旋转速度
-            break;
-        }
-
-        default:    // 失能模式
         {
             temp_vx = 0.0f;
             temp_vy = 0.0f;
@@ -403,12 +481,11 @@ void robot_data_transmission_update(void)
         }
     }
 
-    // 导航控制下，使用大yaw坐标系
-    if(((temp_mode >> 4) & 0xF) == 0x2)
+    // 自动模式(导航控制)下使用大yaw坐标系, 其他模式使用小yaw坐标系
+    if (get_now_method() == Robot_Method_Auto)
     {
-        temp_yaw  = gimbal_decision_source.big_yaw_angle;  // yaw旋转矩阵
+        temp_yaw = gimbal_decision_source.big_yaw_angle;  // yaw旋转矩阵
     }
-    // 其他模式使用小yaw坐标系
     else
     {
         // 云台偏航角度
@@ -424,19 +501,19 @@ void robot_data_transmission_update(void)
     }
 
     // 相对云台中值角的偏置, 回卷到 [-PI, PI]
-    robot_decision.set_gimbal_for_chassis_offset(basic_math_loop_constrain(temp_yaw - BIG_YAW_MOTOR_MID_ANGLE, -PI, PI));
+    set_gimbal_for_chassis_offset(basic_math_loop_constrain(temp_yaw - BIG_YAW_MOTOR_MID_ANGLE, -PI, PI));
 
-    robot_decision.can_board_communication.set_control_mode(temp_mode);
-    robot_decision.can_board_communication.set_vx_control(temp_vx);
-    robot_decision.can_board_communication.set_vy_control(temp_vy);
-    robot_decision.can_board_communication.set_vz_control(temp_vz);
-    robot_decision.can_board_communication.set_rotation_matrix_yaw_control(robot_decision.get_gimbal_for_chassis_offset());
-    // robot_decision.can_board_communication.set_rotation_matrix_yaw_control(0.0f);
+    can_board_communication.set_control_mode(temp_mode);
+    can_board_communication.set_vx_control(temp_vx);
+    can_board_communication.set_vy_control(temp_vy);
+    can_board_communication.set_vz_control(temp_vz);
+    can_board_communication.set_rotation_matrix_yaw_control(get_gimbal_for_chassis_offset());
+    // can_board_communication.set_rotation_matrix_yaw_control(0.0f);
 
 /*---------------------------------------------------------数据传输更新----------------------------------------------------------------------*/
-    robot_decision.mcu_to_pc_aim.transmit_data();
-    robot_decision.mcu_to_pc_nav.transmit_data();
-    robot_decision.can_board_communication.transmit_data();
+    mcu_to_pc_aim.transmit_data();
+    mcu_to_pc_nav.transmit_data();
+    can_board_communication.transmit_data();
 }
 
 /*--------------------------机器人传输数据解析--------------------------------*/
@@ -559,10 +636,11 @@ extern "C" void decision_center_task(void *argument)
     osDelay(100);
     for(;;)
     {
-        robot_decision.heat_fsm.fsm_calculate_callback();  // 机器人热量检测状态机计算
-        robot_decision.fire_fsm.fsm_calculate_callback();  // 机器人开火选择状态机计算
-        robot_data_transmission_update();  // MCU到PC的视觉数据传输更新
-        robot_decision.can_board_communication.rx_unpack();  // CAN板间通讯数据解析
+        robot_decision.heat_fsm.fsm_calculate_callback();   // 机器人热量检测状态机计算
+        robot_decision.fire_fsm.fsm_calculate_callback();   // 机器人开火选择状态机计算
+        robot_decision.control_calculate_callback();        // 机器人数据控制源数据更新
+        robot_decision.data_transmission_update();          // 数据传输更新
+        robot_decision.can_board_communication.rx_unpack(); // CAN板间通讯数据解析
         osDelay(1);  // 延时1ms
     }
 }

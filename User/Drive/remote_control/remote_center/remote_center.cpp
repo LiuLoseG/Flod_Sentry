@@ -202,16 +202,16 @@ void crsf_radio_class::judge_push_switch(crsf_push_e *push_switch, uint8_t statu
  * @brief 检查遥控器是否在线
  * @note 检查遥控器是否在线。
  */
-void crsf_radio_class::crsf_alive_check()
+void crsf_radio_class::alive_check()
 {
     if (rc_channels.link_status == pre_flag)
     {
-        connection_status = CRSF_STATUS_DISCONNECTED; // 遥控器未连接
+        connection_status = CRSF_Connection_Status_Disable; // 遥控器未连接
     }
     
     else
     {
-        connection_status = CRSF_STATUS_CONNECTED; // 遥控器已连接
+        connection_status = CRSF_Connection_Status_Enable; // 遥控器已连接
     }
 
     pre_flag = rc_channels.link_status; // 更新上一次的标志位
@@ -439,16 +439,16 @@ void crsf_tbd_class::judge_push_switch(crsf_push_e *push_switch, uint8_t status,
  * @brief 检查遥控器是否在线
  * @note 检查遥控器是否在线。
  */
-void crsf_tbd_class::crsf_alive_check()
+void crsf_tbd_class::alive_check()
 {
     if (rc_channels.link_status == pre_flag)
     {
-        connection_status = CRSF_STATUS_DISCONNECTED; // 遥控器未连接
+        connection_status = CRSF_Connection_Status_Disable; // 遥控器未连接
     }
 
     else
     {
-        connection_status = CRSF_STATUS_CONNECTED; // 遥控器已连接
+        connection_status = CRSF_Connection_Status_Enable; // 遥控器已连接
     }
 
     pre_flag = rc_channels.link_status; // 更新上一次的标志位

@@ -35,9 +35,9 @@ typedef enum
 
 typedef enum
 {
-    CRSF_STATUS_DISCONNECTED = 0,   //遥控器未连接
-    CRSF_STATUS_CONNECTED,          //遥控器已连接
-} crsf_link_status_e;
+    CRSF_Connection_Status_Disable = 0,   //遥控器未连接
+    CRSF_Connection_Status_Enable,        //遥控器已连接
+} crsf_connection_status_e;
 
 /**
  * @brief radio遥控器数据结构体
@@ -119,7 +119,7 @@ class crsf_radio_class
 {
     public:
 
-        inline crsf_link_status_e get_connection_status();      // 获取遥控器连接状态
+        inline crsf_connection_status_e get_status();           // 获取遥控器连接状态
 
         inline float get_right_x();                             // 获取右摇杆X轴值
         inline float get_right_y();                             // 获取右摇杆Y轴值
@@ -135,7 +135,7 @@ class crsf_radio_class
         inline crsf_toggle_e get_left_toggle();                 // 获取左拨动开关状态
         inline crsf_toggle_e get_right_toggle();                // 获取右拨动开关状态
 
-        void crsf_alive_check();                                // 检查遥控器是否在线
+        void alive_check();                                // 检查遥控器是否在线
         void crsf_calculate_callback();                         // 计算遥控器数据并更新状态
 
     protected:
@@ -150,7 +150,7 @@ class crsf_radio_class
 
         uint32_t pre_flag = 0; //上一次的标志位，用于判断遥控器数据帧是否发生变化
 
-        crsf_link_status_e connection_status = CRSF_STATUS_DISCONNECTED; //遥控器连接状态
+        crsf_connection_status_e connection_status = CRSF_Connection_Status_Disable; //遥控器连接状态
 
         void data_process(const crsf_channels_t *channels); //处理遥控器数据
 
@@ -166,7 +166,7 @@ class crsf_tbd_class
 {
     public:
 
-        inline crsf_link_status_e get_connection_status();      // 获取遥控器连接状态
+        inline crsf_connection_status_e get_status();           // 获取遥控器连接状态
 
         inline float get_right_x();                             // 获取右摇杆X轴值
         inline float get_right_y();                             // 获取右摇杆Y轴值
@@ -185,7 +185,7 @@ class crsf_tbd_class
         inline crsf_push_e get_left_switch();                   // 获取左拨动开关(两档)状态
         inline crsf_push_e get_right_switch();                  // 获取右拨动开关(两档)状态
 
-        void crsf_alive_check();                                // 检查遥控器是否在线
+        void alive_check();                                     // 检查遥控器是否在线
         void crsf_battery_send();                               // 发送电池电压数据给遥控器
         void crsf_calculate_callback();                         // 计算遥控器数据并更新状态
 
@@ -207,7 +207,7 @@ class crsf_tbd_class
         uint32_t time_stamp = 0;                // 上一次发送电池电压回传帧的时间戳, 用于发送限频
         uint16_t transmit_frequency = 2; // MCU给遥控器的发送频率(默认100Hz)
 
-        crsf_link_status_e connection_status = CRSF_STATUS_DISCONNECTED; // 遥控器连接状态
+        crsf_connection_status_e connection_status = CRSF_Connection_Status_Disable; // 遥控器连接状态
 
         void data_process(const crsf_channels_t *channels); // 处理遥控器数据
 
@@ -223,7 +223,7 @@ extern crsf_tbd_class crsf_tbd;     // TBD遥控器对象实例
  * @return 遥控器连接状态
  * @note 获取遥控器连接状态。
  */
-inline crsf_link_status_e crsf_radio_class::get_connection_status()
+inline crsf_connection_status_e crsf_radio_class::get_status()
 {
     return (connection_status);
 }
@@ -323,7 +323,7 @@ inline crsf_toggle_e crsf_radio_class::get_right_toggle()
  * @brief 获取TBD遥控器连接状态
  * @return TBD遥控器连接状态
  */
-inline crsf_link_status_e crsf_tbd_class::get_connection_status()
+inline crsf_connection_status_e crsf_tbd_class::get_status()
 {
     return (connection_status);
 }

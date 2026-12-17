@@ -27,13 +27,18 @@
 #include "dm_motor.h"
 #include "dji_motor_new.h"
 #include "lk_motor.h"
+
+#include "hi12_imu.h"
+#include "remote_center.h"
+#include "can_board_communication.h"
+#include "pc_communication.h"
 #endif
 
 /*====================================== 配置项 ======================================*/
 
-// 最大注册设备数(当前占用 17: 云台 4 + 底盘 8 + 发射 3 + PC 视觉 1 + IMU 1, 余量 3; 新增设备需同步调大)
+// 最大注册设备数(当前占用 20: 云台 4 + 底盘 8 + 发射 3 + 机器人决策 5(PC视觉/PC导航/板间通讯/IMU/遥控器), 余量 4; 新增设备需同步调大)
 // 超出该值后注册失败并累加 safe_daemon_process_reject_count, 不会覆盖已发布的表项(漏监控不会静默)
-#define SAFE_DAEMON_PROCESS_MAX 10
+#define SAFE_DAEMON_PROCESS_MAX 24
 
 // 最小休眠粒度(ms): 守护任务按"最近一台设备的到期时刻"休眠, 该值仅在注册表为空时兜底
 #define SAFE_DAEMON_PROCESS_POLL_PERIOD_MS 1

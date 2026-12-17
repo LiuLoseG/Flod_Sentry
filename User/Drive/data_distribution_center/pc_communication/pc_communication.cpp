@@ -135,6 +135,7 @@ void pc_to_mcu_vision_class::init(const uint8_t &__cmd_id, const uint8_t &__data
 
     // 解包数据清零
     memset(&rx_data, 0, sizeof(auto_aim_data_t));
+    auto_aim_control_mode = PC_Auto_Aim_Control_None;
 }
 
 void pc_to_mcu_vision_class::alive_check()
@@ -144,7 +145,7 @@ void pc_to_mcu_vision_class::alive_check()
     {
         pc_status = PC_Connection_Status_Disable;
         rx_data.control_mode = 0;  // 若PC掉线, 则MCU端自瞄控制模式置为0(无效)
-
+        auto_aim_control_mode = PC_Auto_Aim_Control_None;
     }
 
     else
@@ -165,8 +166,13 @@ void pc_to_mcu_vision_class::data_unpack(const uint8_t *sof_address)
 
     memcpy(&rx_data, sof_address, sizeof(auto_aim_data_t));
 
-        // 更新当前解包数据
-    if (rx_data.control_mode != 0)
+    // 更新云台控制模式, 超出枚举范围的非法值按不控制处理
+    auto_aim_control_mode = (rx_data.control_mode <= (uint8_t)PC_Auto_Aim_Control_Gimbal_Fire)
+                                ? (pc_auto_aim_control_e)rx_data.control_mode
+                                : PC_Auto_Aim_Control_None;
+
+    // 更新当前解包数据
+    if (auto_aim_control_mode != PC_Auto_Aim_Control_None)
     {
         now_yaw_angle = rx_data.target_yaw_angle;
         now_ff_yaw_w = rx_data.feedforward_yaw_omega;
@@ -198,6 +204,7 @@ void mcu_to_pc_navigation_class::init(const uint8_t &__cmd_id, const uint8_t &__
     chassis_vy = 0.0f;
     chassis_vw = 0.0f;
     chassis_state = 0;
+    error_code = 0;
     time_stamp = 0;
 }
 
@@ -232,7 +239,7 @@ void mcu_to_pc_navigation_class::transmit_data(void)
     // 更新时间戳
     time_stamp = HAL_GetTick();
 
-    // 帧缓冲区: 帧头5字节 + 数据段13字节 + CRC16 2字节
+    // 帧缓冲区: 帧头5字节 + 数据段14字节 + CRC16 2字节
     uint8_t tx_buf[5u + data_len + 2u];
     uint8_t offset = 0;
 
@@ -250,6 +257,8 @@ void mcu_to_pc_navigation_class::transmit_data(void)
     memcpy(&tx_buf[offset], &chassis_vw, sizeof(chassis_vw));   offset += sizeof(chassis_vw);
     // 底盘状态
     memcpy(&tx_buf[offset], &chassis_state, sizeof(chassis_state)); offset += sizeof(chassis_state);
+    // 哨兵问题状态码
+    memcpy(&tx_buf[offset], &error_code, sizeof(error_code)); offset += sizeof(error_code);
 
     // 3. 整包CRC16(覆盖帧头+数据段)
     append_crc16_check_sum(tx_buf, offset + 2u);
@@ -275,6 +284,7 @@ void pc_to_mcu_navigation_class::init(const uint8_t &__cmd_id, const uint8_t &__
 
     chassis_control_method = Chassis_Control_Method_No_Force;
     super_capacitor_status = PC_Super_Capacitor_Disable;
+    gimbal_control_authority = PC_Gimbal_Control_Auto_Aim;
     chassis_nav_gimbal_state = PC_Gimbal_Folded;
 
     now_target_vx = 0.0f;
@@ -300,7 +310,9 @@ void pc_to_mcu_navigation_class::alive_check()
         communication_state = PC_Connection_Status_Disable;
         chassis_control_method = Chassis_Control_Method_No_Force;
         super_capacitor_status = PC_Super_Capacitor_Disable;
+        gimbal_control_authority = PC_Gimbal_Control_Auto_Aim;
         chassis_nav_gimbal_state = PC_Gimbal_Folded;
+
         now_target_vx = 0.0f;
         now_target_vy = 0.0f;
         now_target_vw = 0.0f;
@@ -337,10 +349,15 @@ void pc_to_mcu_navigation_class::data_unpack(const uint8_t *payload_address)
                                  ? (chassis_control_method_e)rx_data.chassis_control_method
                                  : Chassis_Control_Method_No_Force;
 
-    // 更新模式状态: 高4位超级电容开关, 低4位云台折叠状态, 非法值按关闭/折叠处理
-    super_capacitor_status = ((rx_data.mode_status & 0xF0) == (uint8_t)PC_Super_Capacitor_Enable)
+    // 更新模式状态: 高4位 超电开关(0x20) | 云台控制权限(0x10), 低4位云台折叠状态; 非法值按关闭/自瞄控制/折叠处理
+    super_capacitor_status = ((rx_data.mode_status & 0x20) == (uint8_t)PC_Super_Capacitor_Enable)
                                  ? PC_Super_Capacitor_Enable
                                  : PC_Super_Capacitor_Disable;
+
+    gimbal_control_authority = ((rx_data.mode_status & 0x10) == (uint8_t)PC_Gimbal_Control_Navigation)
+                                   ? PC_Gimbal_Control_Navigation
+                                   : PC_Gimbal_Control_Auto_Aim;
+
     chassis_nav_gimbal_state = ((rx_data.mode_status & 0x0F) == (uint8_t)PC_Gimbal_Unfolded)
                                    ? PC_Gimbal_Unfolded
                                    : PC_Gimbal_Folded;

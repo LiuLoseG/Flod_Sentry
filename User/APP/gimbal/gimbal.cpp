@@ -789,68 +789,19 @@ void gimbal_init(void)
  */
 void gimbal_update_mode(void)
 {
-    switch (gimbal.crsf->get_left_toggle())
+    // 云台控制方式跟随机器人决策的控制模式(枚举值一一对应: 0无力/1手动/2自动)
+    gimbal.now_method = (gimbal_method_e)gimbal.decision->get_now_method();
+
+    // 手动/自动模式: 大pitch目标跟随机器人决策的云台折叠状态
+    if ((gimbal.now_method == Gimbal_Method_Manual) || (gimbal.now_method == Gimbal_Method_Auto))
     {
-        case CRSF_SWITCH_TRIG_MID_UP:               // 中拨→上拨过渡
-        case CRSF_SWITCH_UP:                        // 左拨动开关上拨
-        {
-            gimbal.now_method = Gimbal_Method_Auto;
-            break;
-        }
-
-        case CRSF_SWITCH_TRIG_UP_MID:               // 上拨→中拨过渡
-        case CRSF_SWITCH_TRIG_DOWN_MID:             // 下拨→中拨过渡
-        case CRSF_SWITCH_MID:                       // 左拨动开关中拨
-        {
-            gimbal.now_method = Gimbal_Method_Manual;
-            break;
-        }
-
-        case CRSF_SWITCH_TRIG_MID_DOWN:             // 中拨→下拨过渡
-        case CRSF_SWITCH_DOWN:                      // 左拨动开关下拨
-        {
-            gimbal.now_method = Gimbal_Method_Zero_Force;
-            break;
-        }
-
-        default:
-        {
-            gimbal.now_method = Gimbal_Method_Zero_Force;
-            break;
-        }
+        gimbal.target_val.big_pitch_status = gimbal.decision->get_flod_state() ? Gimbal_Big_Pitch_Up : Gimbal_Big_Pitch_Down;
     }
 
-    if(gimbal.now_method == Gimbal_Method_Manual)
+    // 自动模式: 云台自瞄模式跟随机器人决策的自瞄模式(枚举值一一对应: 0关闭/1跟随/2扫描)
+    if (gimbal.now_method == Gimbal_Method_Auto)
     {
-        if(gimbal.crsf->get_left_switch() == CRSF_SWITCH_FREE)
-        {
-            gimbal.target_val.big_pitch_status = Gimbal_Big_Pitch_Up;
-        }
-
-        else
-        {
-            gimbal.target_val.big_pitch_status = Gimbal_Big_Pitch_Down;
-        }
-    }
-
-    else if (gimbal.now_method == Gimbal_Method_Auto)
-    {
-        // 自动模式: 大pitch目标跟随PC导航下发的云台折叠状态, PC掉线时保持当前目标
-        if (gimbal.decision->pc_to_mcu_nav.get_status() == PC_Connection_Status_Enable)
-        {
-            gimbal.target_val.big_pitch_status = (gimbal.decision->pc_to_mcu_nav.get_nav_fold_state() == PC_Gimbal_Unfolded)
-                                                     ? Gimbal_Big_Pitch_Up
-                                                     : Gimbal_Big_Pitch_Down;
-
-            if(gimbal.decision->pc_to_mcu_nav.get_chassis_control_method() == Chassis_Control_Method_Follow)
-            {
-                gimbal.now_mode = Gimbal_Auto_Scan;
-            }
-            else
-            {
-                gimbal.now_mode = Gimbal_Auto_Follow;
-            }
-        }
+        gimbal.now_mode = (gimbal_auto_mode_e)gimbal.decision->get_now_auto_aim_mode();
     }
 }
 
@@ -1166,16 +1117,18 @@ void gimbal_control_decision(void)
                     gimbal_big_pitch_switch_clear();
                 }
 
-                float yaw_angle_increment = basic_math_dead_constrain(gimbal.crsf->get_left_y(), -1.0f, 1.0f, 0.065f) * SMALL_YAW_ANGLE_INCREMENT_RATION;
+                // float yaw_angle_increment = basic_math_dead_constrain(gimbal.crsf->get_left_y(), -1.0f, 1.0f, 0.065f) * SMALL_YAW_ANGLE_INCREMENT_RATION;
                 // float pitch_angle_increment = basic_math_dead_constrain(gimbal.crsf->get_left_x(), -1.0f, 1.0f, 0.065f) * SMALL_PITCH_ANGLE_INCREMENT_RATION;
-                float pitch_control_angle = basic_math_dead_constrain(gimbal.crsf->get_left_x() * SMALL_PITCH_MAX_OFFSET, SMALL_PITCH_MIN_OFFSET, SMALL_PITCH_MAX_OFFSET, 0.01f);
+                // float pitch_control_angle = basic_math_dead_constrain(gimbal.crsf->get_left_x() * SMALL_PITCH_MAX_OFFSET, SMALL_PITCH_MIN_OFFSET, SMALL_PITCH_MAX_OFFSET, 0.01f);
 
                 // 控制周期1ms: 角度增量×1000即为遥控指令角速度, 前馈需与目标角速度1:1对应(0.0025*1000=2.5rad/s)
-                gimbal.ffd_filter.big_yaw_omega.set_now_input(yaw_angle_increment * 580.0f);
+                // gimbal.ffd_filter.big_yaw_omega.set_now_input(yaw_angle_increment * 580.0f);
+                gimbal.ffd_filter.big_yaw_omega.set_now_input(gimbal.decision->get_rc_yaw_angle_increment() * 580.0f);
                 gimbal.ffd_filter.big_yaw_omega.low_calculate_callback();
                 gimbal.ffd_fil_val.big_yaw_omega = basic_math_constrain(gimbal.ffd_filter.big_yaw_omega.get_out(), -2.5f, 2.5f);
 
-                gimbal.target_val.gimbal_yaw_angle = basic_math_loop_constrain(gimbal.target_val.gimbal_yaw_angle + yaw_angle_increment, -PI, PI);
+                // gimbal.target_val.gimbal_yaw_angle = basic_math_loop_constrain(gimbal.target_val.gimbal_yaw_angle + yaw_angle_increment, -PI, PI);
+                gimbal.target_val.gimbal_yaw_angle = basic_math_loop_constrain(gimbal.target_val.gimbal_yaw_angle + gimbal.decision->get_rc_yaw_angle_increment(), -PI, PI);
 
                 // 小yaw
                 {
@@ -1184,7 +1137,8 @@ void gimbal_control_decision(void)
                 }
 
                 // 小yaw前馈参考: 摇杆期望头部世界系角速度(增量/控制周期), 不使用角度环反馈输出
-                gimbal.small_yaw_ff_ref.ref_omega = yaw_angle_increment * 750;
+                // gimbal.small_yaw_ff_ref.ref_omega = yaw_angle_increment * 750;
+                gimbal.small_yaw_ff_ref.ref_omega = gimbal.decision->get_rc_yaw_angle_increment() * 750;
                 gimbal.small_yaw_ff_ref.ref_valid = gimbal_small_axis_tracking_valid(gimbal.target_val.small_yaw_angle,
                                                      SMALL_YAW_MIN_OFFSET, SMALL_YAW_MAX_OFFSET,
                                                      GIMBAL_SMALL_YAW_FF_LIMIT_MARGIN_RAD);
@@ -1194,7 +1148,8 @@ void gimbal_control_decision(void)
                     // gimbal.target_val.small_pitch_angle = basic_math_constrain(gimbal.target_val.small_pitch_angle + pitch_angle_increment, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MIN_OFFSET, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MAX_OFFSET);
                     if(gimbal.target_val.big_pitch_status == Gimbal_Big_Pitch_Up)
                     {
-                        gimbal.target_val.small_pitch_angle = basic_math_constrain(pitch_control_angle, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MIN_OFFSET, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MAX_OFFSET);
+                        // gimbal.target_val.small_pitch_angle = basic_math_constrain(pitch_control_angle, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MIN_OFFSET, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MAX_OFFSET);
+                        gimbal.target_val.small_pitch_angle = basic_math_constrain(gimbal.decision->get_rc_pitch_angle(), gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MIN_OFFSET, gimbal.small_pitch_imu_limit_angle + SMALL_PITCH_MAX_OFFSET);
                     }
                 }
 
