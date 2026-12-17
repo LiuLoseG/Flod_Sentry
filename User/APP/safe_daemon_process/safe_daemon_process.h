@@ -24,9 +24,12 @@
 #ifdef __cplusplus
 // 以下三个驱动头均为 C++ 专有头(含 class), 用条件编译包起来,
 // 使本头文件在 C 编译单元(如 freertos.c)中也能被 include(仍可拿到任务原型)
+#include <utility>
 #include "dm_motor.h"
 #include "dji_motor_new.h"
 #include "lk_motor.h"
+
+#include "can_board_communication.h"
 #endif
 
 /*====================================== 配置项 ======================================*/
@@ -210,7 +213,7 @@ struct safe_daemon_process_online_value<lk_motor_status>
 template <typename TPtr>
 inline uint8_t safe_daemon_process_status_adapter(void *device)
 {
-    typedef decltype(static_cast<TPtr>(nullptr)->get_status()) status_enum_t;
+    typedef decltype(std::declval<TPtr>()->get_status()) status_enum_t;
     return (static_cast<TPtr>(device)->get_status() == safe_daemon_process_online_value<status_enum_t>::value) ? 1 : 0;
 }
 
@@ -236,7 +239,7 @@ inline uint8_t safe_daemon_process_status_adapter(void *device)
 template <typename TPtr, auto OnlineValue>
 inline uint8_t safe_daemon_process_status_as_adapter(void *device)
 {
-    typedef decltype(static_cast<TPtr>(nullptr)->get_status()) status_enum_t;
+    typedef decltype(std::declval<TPtr>()->get_status()) status_enum_t;
     return (static_cast<status_enum_t>(static_cast<TPtr>(device)->get_status()) ==
             static_cast<status_enum_t>(OnlineValue))
                ? 1

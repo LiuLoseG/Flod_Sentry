@@ -1,7 +1,7 @@
 #pragma once
 
 #include "bsp_pwm.h"
-#include "stm32H7xx_hal.h"
+#include "stm32h7xx_hal.h"
 #include <cmath>
 #include <cstdint>
 #include "user_lib.h"
