@@ -1,6 +1,6 @@
 #include "steering_wheel.h"
 #include "cmsis_os2.h"
-#include "freertos.h"
+#include "FreeRTOS.h"
 
 steering_wheel_t steer_wheel;
 

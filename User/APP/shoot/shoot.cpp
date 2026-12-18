@@ -10,7 +10,7 @@
 #include "bsp_can.h"
 #include "cmsis_os2.h"
 #include "dji_motor_new.h"
-#include "freertos.h"
+#include "FreeRTOS.h"
 
 // 统一CAN分发层
 #include "can_distribution.h"

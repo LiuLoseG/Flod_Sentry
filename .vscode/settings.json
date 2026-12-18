@@ -1,11 +1,12 @@
 {
-    "cmake.cmakePath": "D:\\install\\STM32CubleCLT\\STM32CubeCLT_1.21.0\\CMake\\bin\\cmake.exe",
     "cmake.preferredGenerators": [
         "Ninja"
     ],
     "stm32cube-ide-clangd.path": "cube",
     "stm32cube-ide-clangd.arguments": [
         "starm-clangd",
+        "--query-driver=/usr/bin/arm-none-eabi-gcc*",
+        "--query-driver=/usr/bin/arm-none-eabi-g++*",
         "--query-driver=D:/install/STM32CubleCLT/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin/arm-none-eabi-gcc*",
         "--query-driver=D:/install/STM32CubleCLT/STM32CubeCLT_1.21.0/GNU-tools-for-STM32/bin/arm-none-eabi-g++*"
     ],

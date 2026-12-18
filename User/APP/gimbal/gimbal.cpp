@@ -10,7 +10,7 @@
 #include "gimbal.h"
 #include "arm_math.h"
 #include "basic_math.h"
-#include "freertos.h"
+#include "FreeRTOS.h"
 #include "cmsis_os2.h"
 
 // PID波形调节器

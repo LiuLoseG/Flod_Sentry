@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
+# Note: source paths are case-sensitive on Linux (User/BSP, not User/bsp).
 #
 # This file is generated only once,
 # and is not re-generated if converter is called multiple times.
