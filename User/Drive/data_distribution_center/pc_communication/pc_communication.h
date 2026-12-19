@@ -100,7 +100,7 @@ typedef struct __attribute__((__packed__))
     float control_vy;
     // 底盘控制vw(单位: rad/s)
     float control_vw;
-    // 大yaw控制角度(单位: rad), 只有云台折叠状态下才交给导航控制
+    // 雷达系下的大yaw控制角度(单位: rad, 逆时针为正), 只有云台折叠状态下才交给导航控制
     float control_big_yaw;
     // 模式状态(各位按位或):
     //   高4位: 超电控制开关 0x00 超级电容关 / 0x20 超级电容开
@@ -345,7 +345,7 @@ protected:
     float now_target_vx = 0.0f;
     float now_target_vy = 0.0f;
     float now_target_vw = 0.0f;
-    float now_target_big_yaw = 0.0f;    // 目标大yaw角速度(rad/s), 只有云台折叠状态下才交给导航控制
+    float now_target_big_yaw = 0.0f;    // 目标大yaw角度(rad, 雷达系, 逆时针为正), 只有云台折叠状态下才交给导航控制
 };
 
 /**

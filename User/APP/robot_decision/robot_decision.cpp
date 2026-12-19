@@ -450,7 +450,24 @@ void robot_decision_class::data_transmission_update(void)
 
 /*---------------------------------------------------------板间通讯数据更新----------------------------------------------------------------------*/
     // 高4位机器人控制模式(now_method: 0x00失能/0x10遥控/0x20自动), 低4位底盘控制模式(now_chassis_mode)
-    temp_mode = (uint8_t)(((uint8_t)get_now_method() << 4) | (uint8_t)get_now_chassis_mode());
+    // temp_mode = (uint8_t)(((uint8_t)now_method << 4) | (uint8_t)now_chassis_mode);
+
+    if(now_chassis_mode == Robot_Chassis_Mode_Follow)
+    {
+        if(fabs(pc_to_mcu_nav.get_target_big_yaw()) >= 0.85f)
+        {
+            temp_mode = (uint8_t)(((uint8_t)now_method << 4) | 0x03);  // 底盘自由模式
+        }
+        else
+        {
+            temp_mode = (uint8_t)(((uint8_t)now_method << 4) | (uint8_t)now_chassis_mode);
+        }
+    }
+
+    else
+    {
+        temp_mode = (uint8_t)(((uint8_t)now_method << 4) | (uint8_t)now_chassis_mode);
+    }
 
     // 速度指令来源根据机器人控制模式选择: 自动模式使用PC导航目标, 遥控器模式使用遥控器摇杆, 失能模式置零
     switch (get_now_method())
