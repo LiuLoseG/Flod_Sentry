@@ -101,6 +101,9 @@ public:
 
     inline uint8_t get_cmd_id() const;
 
+    // 是否收到过有效自瞄帧(control_mode != 0)且未超时
+    inline bool get_data_valid(uint32_t __timeout_ms = 100u) const;
+
     void init(const uint8_t &__cmd_id = 0x11, const uint8_t &__data_len = 5);
     
     inline void set_cmd_id(const uint8_t &__cmd_id);
@@ -127,6 +130,10 @@ protected:
     float now_pitch_angle;
     float now_ff_pitch_w;
     float now_ff_pitch_a;
+
+    // 最近一次有效帧的 HAL tick 与有效标志
+    uint32_t last_rx_tick = 0;
+    bool data_valid = false;
 };
 
 /**
@@ -260,4 +267,14 @@ inline float pc_to_mcu_vision_class::get_ff_pitch_a() const
 inline uint8_t pc_to_mcu_vision_class::get_cmd_id() const
 {
     return (uint8_t)cmd_id;
+}
+
+/**
+ * @brief 判断自瞄数据是否有效
+ * @param __timeout_ms 超时阈值(ms)
+ * @retval bool: 收到过 control_mode != 0 的帧且距最近一次接收未超过超时阈值
+ */
+inline bool pc_to_mcu_vision_class::get_data_valid(uint32_t __timeout_ms) const
+{
+    return data_valid && (HAL_GetTick() - last_rx_tick) <= __timeout_ms;
 }

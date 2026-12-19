@@ -134,6 +134,16 @@ void pc_to_mcu_vision_class::init(const uint8_t &__cmd_id, const uint8_t &__data
 
     // 解包数据清零
     memset(&rx_data, 0, sizeof(auto_aim_data_t));
+
+    // 当前生效数据清零, 并标记为无效, 防止未收到有效帧时使用零值作为目标角
+    now_yaw_angle = 0.0f;
+    now_ff_yaw_w = 0.0f;
+    now_ff_yaw_a = 0.0f;
+    now_pitch_angle = 0.0f;
+    now_ff_pitch_w = 0.0f;
+    now_ff_pitch_a = 0.0f;
+    last_rx_tick = 0;
+    data_valid = false;
 }
 
 /**
@@ -154,5 +164,8 @@ void pc_to_mcu_vision_class::data_unpack(const uint8_t *sof_address)
         now_pitch_angle = rx_data.target_pitch_angle;
         now_ff_pitch_w = rx_data.feedforward_pitch_omega;
         now_ff_pitch_a = rx_data.feedforward_pitch_accelerate;
+
+        last_rx_tick = HAL_GetTick();
+        data_valid = true;
     }
 }

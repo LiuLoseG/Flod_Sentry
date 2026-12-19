@@ -22,6 +22,11 @@
 
 #include "kalman_new.h"
 
+// 选择是否开启云台轨迹规划器
+#ifndef GIMBAL_TRACK_PLAN_ENABLE
+#define GIMBAL_TRACK_PLAN_ENABLE 0   // 0: 关闭轨迹规划器，仅纯PID闭环；1: 开启轨迹规划与前馈
+#endif
+
 /**
  * @brief 云台模式枚举
  */
