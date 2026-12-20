@@ -128,10 +128,10 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     User/Drive/imu/hi12_imu/hi12_imu.cpp
     # User/Drive/imu/mspm0_imu/mspm0_imu.cpp
 
-    # User/Drive/key/adc_key/adc_key.cpp
+    User/Drive/key/adc_key/adc_key.cpp
     # User/Drive/key/regular_key/regular_key.cpp
 
-    # User/Drive/lcd_oled/st7789_73x219_lcd/st7789_73x219_lcd.cpp
+    User/Drive/lcd_oled/st7789_73x219_lcd/st7789_73x219_lcd.cpp
 
     User/Drive/wheel_system_solution/wheel_system_solution.cpp
 
@@ -145,16 +145,18 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     User/Drive/ws2812/ws2812.cpp
 
     User/test/test.cpp
-    User/APP/chassis/chassis.cpp
-    User/APP/chassis/chassis_energy/chassis_power_rls.cpp
-    User/APP/chassis/chassis_eskf/chassis_eskf.cpp
-    User/APP/chassis/power_ctrl/power_ctrl.cpp
+    # User/APP/chassis/chassis.cpp
+    # User/APP/chassis/chassis_energy/chassis_power_rls.cpp
+    # User/APP/chassis/chassis_eskf/chassis_eskf.cpp
+    # User/APP/chassis/power_ctrl/power_ctrl.cpp
     # User/APP/steering_wheel/steering_wheel.cpp
     # User/APP/gimbal/gimbal.cpp
     User/APP/imu_temp_ctrl/imu_temp_ctrl.cpp
     # User/APP/shoot/shoot.cpp
     User/APP/robot_decision/robot_decision.cpp
     User/APP/safe_daemon_process/safe_daemon_process.cpp
+    User/APP/targt_car/targt_car.cpp
+    User/APP/lcd_show/lcd_show.cpp
 )
 
 # Add include paths
@@ -227,10 +229,10 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     User/Drive/imu/hi12_imu
     # User/Drive/imu/mspm0_imu
 
-    # User/Drive/key/adc_key
+    User/Drive/key/adc_key
     # User/Drive/key/regular_key
 
-    # User/Drive/lcd_oled/st7789_73x219_lcd
+    User/Drive/lcd_oled/st7789_73x219_lcd
 
     # User/Drive/odometer/imu_odometer
     # User/Drive/odometer/fusion_odometer
@@ -249,16 +251,18 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
     User/test
     User/APP
-    User/APP/chassis
-    User/APP/chassis/chassis_energy
-    User/APP/chassis/chassis_eskf
-    User/APP/chassis/power_ctrl
+    # User/APP/chassis
+    # User/APP/chassis/chassis_energy
+    # User/APP/chassis/chassis_eskf
+    # User/APP/chassis/power_ctrl
     # User/APP/steering_wheel
     # User/APP/gimbal
     User/APP/imu_temp_ctrl
     # User/APP/shoot
     User/APP/robot_decision
     User/APP/safe_daemon_process
+    User/APP/targt_car
+    User/APP/lcd_show
 )
 
 # Add project symbols (macros)

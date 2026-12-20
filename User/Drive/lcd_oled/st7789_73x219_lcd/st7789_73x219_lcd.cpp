@@ -79,6 +79,9 @@ void LCD_WR_REG(uint8_t dat)
 **/
 void LCD_Address_Set(uint16_t x1,uint16_t y1,uint16_t x2,uint16_t y2)
 {
+	// 长时间空闲后的首个命令可能丢失, 先发送 NOP 吸收, 避免 CASET(0x2A) 未生效导致沿用旧列窗口
+	LCD_WR_REG(0x00);
+
 	if(USE_HORIZONTAL==0)
 	{
 		LCD_WR_REG(0x2a);//列地址设置

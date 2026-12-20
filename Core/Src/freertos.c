@@ -129,16 +129,28 @@ const osThreadAttr_t imu_attributes = {
   .stack_size = sizeof(ins_task_rtosBuffer),
   .priority = (osPriority_t) osPriorityHigh,
 };
-/* Definitions for chassis */
-osThreadId_t chassisHandle;
-uint32_t chassisBuffer[ 1024 ];
-osStaticThreadDef_t chassisControlBlock;
-const osThreadAttr_t chassis_attributes = {
-  .name = "chassis",
-  .cb_mem = &chassisControlBlock,
-  .cb_size = sizeof(chassisControlBlock),
-  .stack_mem = &chassisBuffer[0],
-  .stack_size = sizeof(chassisBuffer),
+/* Definitions for runing */
+osThreadId_t runingHandle;
+uint32_t runingBuffer[ 512 ];
+osStaticThreadDef_t runingControlBlock;
+const osThreadAttr_t runing_attributes = {
+  .name = "runing",
+  .cb_mem = &runingControlBlock,
+  .cb_size = sizeof(runingControlBlock),
+  .stack_mem = &runingBuffer[0],
+  .stack_size = sizeof(runingBuffer),
+  .priority = (osPriority_t) osPriorityNormal,
+};
+/* Definitions for lcd_show */
+osThreadId_t lcd_showHandle;
+uint32_t lcd_showBuffer[ 512 ];
+osStaticThreadDef_t lcd_showControlBlock;
+const osThreadAttr_t lcd_show_attributes = {
+  .name = "lcd_show",
+  .cb_mem = &lcd_showControlBlock,
+  .cb_size = sizeof(lcd_showControlBlock),
+  .stack_mem = &lcd_showBuffer[0],
+  .stack_size = sizeof(lcd_showBuffer),
   .priority = (osPriority_t) osPriorityNormal,
 };
 
@@ -153,7 +165,8 @@ void remote_control_task(void *argument);
 void decision_center_task(void *argument);
 void safe_daemon_task(void *argument);
 void imu_task(void *argument);
-void chassis_task(void *argument);
+void car_runing(void *argument);
+void lcd_show_task(void *argument);
 
 extern void MX_USB_DEVICE_Init(void);
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
@@ -203,8 +216,11 @@ void MX_FREERTOS_Init(void) {
   /* creation of imu */
   imuHandle = osThreadNew(imu_task, NULL, &imu_attributes);
 
-  /* creation of chassis */
-  chassisHandle = osThreadNew(chassis_task, NULL, &chassis_attributes);
+  /* creation of runing */
+  runingHandle = osThreadNew(car_runing, NULL, &runing_attributes);
+
+  /* creation of lcd_show */
+  lcd_showHandle = osThreadNew(lcd_show_task, NULL, &lcd_show_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
@@ -326,22 +342,40 @@ __weak void imu_task(void *argument)
   /* USER CODE END imu_task */
 }
 
-/* USER CODE BEGIN Header_chassis_task */
+/* USER CODE BEGIN Header_car_runing */
 /**
-* @brief Function implementing the chassis thread.
+* @brief Function implementing the runing thread.
 * @param argument: Not used
 * @retval None
 */
-/* USER CODE END Header_chassis_task */
-__weak void chassis_task(void *argument)
+/* USER CODE END Header_car_runing */
+__weak void car_runing(void *argument)
 {
-  /* USER CODE BEGIN chassis_task */
+  /* USER CODE BEGIN car_runing */
   /* Infinite loop */
   for(;;)
   {
     osDelay(1);
   }
-  /* USER CODE END chassis_task */
+  /* USER CODE END car_runing */
+}
+
+/* USER CODE BEGIN Header_lcd_show_task */
+/**
+* @brief Function implementing the lcd_show thread.
+* @param argument: Not used
+* @retval None
+*/
+/* USER CODE END Header_lcd_show_task */
+__weak void lcd_show_task(void *argument)
+{
+  /* USER CODE BEGIN lcd_show_task */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END lcd_show_task */
 }
 
 /* Private application code --------------------------------------------------*/
