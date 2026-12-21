@@ -446,13 +446,13 @@ void robot_decision_class::data_transmission_update(void)
         mcu_to_pc_nav.chassis_odometry_data_update(0.0f, 0.0f, 0.0f);
     }
 
-    mcu_to_pc_nav.error_code_update(0.0f);
+    mcu_to_pc_nav.error_code_update(0x00);  // 导航状态: 错误码(暂时未使用)
 
 /*---------------------------------------------------------板间通讯数据更新----------------------------------------------------------------------*/
     // 高4位机器人控制模式(now_method: 0x00失能/0x10遥控/0x20自动), 低4位底盘控制模式(now_chassis_mode)
     // temp_mode = (uint8_t)(((uint8_t)now_method << 4) | (uint8_t)now_chassis_mode);
 
-    if(now_chassis_mode == Robot_Chassis_Mode_Follow)
+    if(now_chassis_mode == Robot_Chassis_Mode_Follow && now_method == Robot_Method_Auto)
     {
         if(fabs(pc_to_mcu_nav.get_target_big_yaw()) >= 0.85f)
         {

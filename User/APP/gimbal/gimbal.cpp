@@ -905,7 +905,7 @@ void gimbal_update_measure(void)
         gimbal.now_val.big_pitch_status = Gimbal_Big_Pitch_Up;
     }
 
-    else
+    else if((gimbal.now_val.big_pitch_angle - BIG_PITCH_START_ANGLE < 0.0f) && (basic_math_abs(gimbal.now_val.big_pitch_angle - BIG_PITCH_MOTOR_TAG_ANGLE) > BIG_PITCH_MOTOR_FIL_DIF_ANGLE) && gimbal.big_pitch_moving)
     {
         gimbal.now_val.big_pitch_status = Gimbal_Big_Pitch_Progress;
     }
@@ -1300,7 +1300,7 @@ void gimbal_control_decision(void)
                         else if (gimbal.big_pitch_moving == false)
                         {
                             // 导航目标为雷达系角度(逆时针为正), 叠加当前IMU航向换算到IMU世界系; 折叠态角度 = -IMU yaw
-                            gimbal.target_val.big_yaw_fold_angle = basic_math_loop_constrain(gimbal.now_val.big_yaw_fold_angle + gimbal.decision->pc_to_mcu_nav.get_target_big_yaw(), -PI, PI);
+                            gimbal.target_val.big_yaw_fold_angle = gimbal.now_val.big_yaw_fold_angle + gimbal.decision->pc_to_mcu_nav.get_target_big_yaw();
                         }
 
                         // 小yaw、小pitch保持当前位置
@@ -1726,10 +1726,10 @@ void gimbal_motor_calculate(void)
 
         else
         {
-            const float big_yaw_fold_target = gimbal_wrap_target_near_now(gimbal.target_val.big_yaw_fold_angle, gimbal.now_val.big_yaw_fold_angle);
+            // const float big_yaw_fold_target = gimbal_wrap_target_near_now(gimbal.target_val.big_yaw_fold_angle, gimbal.now_val.big_yaw_fold_angle);
 
             // 大yaw折叠态角度环: 折叠态下无论Follow/Scan都保持折叠航向目标
-            gimbal.pc_big_yaw_fold_pid.angle.set_target(big_yaw_fold_target);
+            gimbal.pc_big_yaw_fold_pid.angle.set_target(gimbal.target_val.big_yaw_fold_angle);
             gimbal.pc_big_yaw_fold_pid.angle.set_now(gimbal.now_val.big_yaw_fold_angle);
             gimbal.pc_big_yaw_fold_pid.angle.pid_calculate_callback();
             gimbal.target_val.big_yaw_fold_omega = -gimbal.pc_big_yaw_fold_pid.angle.get_out();
