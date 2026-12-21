@@ -4,11 +4,11 @@
  * @brief 靶车 LCD 显示与设置实现
  * @note  页面布局(280x240 横屏, 纯黑背景, 全部统一 24 号字):
  *          State LOCK    RC OFF     顶部左右各半屏: 左半 State + 4字母模式(LOCK/MANU/AUTO), 右半 RC ON/OFF
- *          Vnow                           +0.9m/s    当前实际平动速度(蓝色=平动电机在线, 红色=离线, 100ms 刷新)
+ *          Vnow                           0.90m/s    当前实际平动速度幅值(无正负; 蓝色=平动电机在线, 红色=离线, 100ms 刷新)
  *          Wnow                          +3.5rad/s   当前实际转动角速度(蓝色=转动电机在线, 红色=离线, 100ms 刷新)
  *          ────────────────────────────────────────   细分隔线
  *          > Mode                            LOCK    目标控制方式(左标签右数值)
- *          Vset                           +1.2m/s    目标平动速度
+ *          Vset                           1.20m/s    目标平动速度幅值(自动往复)
  *          Wset                          -3.5rad/s   目标转动角速度
  *        当前值在上(Vnow/Wnow 按电机在线状态分色: 在线蓝/离线红), 目标值在下(白色, 选中黄色+'>'光标, 待确定橙色), 颜色区分, 字号统一。
  *        上/下键选择条目, 左/右键调整(暂存, 未确定项以橙色显示), 中间键(Press)确定当前条目并生效。
@@ -17,7 +17,7 @@
  *        第一次按确定仅确认模式选择并进入参数配置(光标落在首个参数), 期间目标方式与目标速度仍维持上次已确认值,
  *        参数选好后按一次确定统一应用全部参数并生效; LOCK 无可配置参数, 确定后直接生效并将 Vset/Wset 清零锁定为不可修改。
  *        电机离线轴约束(平动/转动分别判断): 离线轴目标速度保持 0、挡位参数保持默认配置,
- *        MANU 下该轴速度固定 +0.0 且不可修改; 离线轴参数行可被选中但显示浅灰,
+ *        MANU 下该轴速度固定 0.0 且不可修改; 离线轴参数行可被选中但显示浅灰,
  *        左右键调整/中间键确认均被忽略; 在线轴参数可正常修改、配置与确认。
  *        非LOCK模式下双击中间确定键(500ms 内两次按下): 紧急切 LOCK, 目标速度经斜坡平滑降至 0,
  *        屏幕立即切到 LOCK 界面并显示设定速度 0。
@@ -179,9 +179,9 @@ static int lcd_speed_to_centi(float speed, int max_centi)
     {
         return 0;
     }
-    const float scaled = speed * 100.0f;
-    const int centi = (scaled >= 0.0f) ? (int)(scaled + 0.5f) : (int)(scaled - 0.5f);
-    return (int)basic_math_constrain(centi, -max_centi, max_centi);
+    const float scaled = basic_math_abs(speed) * 100.0f;
+    const int centi = (int)(scaled + 0.5f);
+    return (int)basic_math_constrain(centi, 0, max_centi);
 }
 
 static void lcd_update_actual_speeds(void)
@@ -695,7 +695,7 @@ static void lcd_adjust_translation_speed(int direction)
         lcd_edit_translation_centi = lcd_manual_translation_centi;
     }
     const int centi = lcd_edit_translation_centi + direction * LCD_TRANSLATION_SPEED_STEP_CENTI;
-    lcd_edit_translation_centi = (int)basic_math_constrain(centi, -LCD_TRANSLATION_SPEED_MAX_CENTI, LCD_TRANSLATION_SPEED_MAX_CENTI);
+    lcd_edit_translation_centi = (int)basic_math_constrain(centi, 0, LCD_TRANSLATION_SPEED_MAX_CENTI);
     lcd_translation_pending = true;
 }
 
@@ -790,9 +790,8 @@ static void lcd_adjust_auto_item(uint8_t item, int direction)
 
         case LCD_AUTO_FIELD_VSPEED:
         {
-            const int lower = (lcd_auto_vgear == Targt_Car_Gear_Varying) ? 0 : -LCD_TRANSLATION_SPEED_MAX_CENTI;
             const int centi = lcd_auto_vamp_centi + direction * LCD_TRANSLATION_SPEED_STEP_CENTI;
-            lcd_auto_vamp_centi = (int)basic_math_constrain(centi, lower, LCD_TRANSLATION_SPEED_MAX_CENTI);
+            lcd_auto_vamp_centi = (int)basic_math_constrain(centi, 0, LCD_TRANSLATION_SPEED_MAX_CENTI);
             lcd_auto_pending[item] = true;
             break;
         }
@@ -1119,9 +1118,8 @@ static void lcd_format_speed_value(char *buf, size_t buf_size, int tenths, const
 
 static void lcd_format_speed_value_centi(char *buf, size_t buf_size, int centi, const char *unit)
 {
-    const char sign = (centi < 0) ? '-' : '+';
     const int abs_centi = (centi < 0) ? -centi : centi;
-    snprintf(buf, buf_size, "%c%d.%02d%s", sign, abs_centi / 100, abs_centi % 100, unit);
+    snprintf(buf, buf_size, "%d.%02d%s", abs_centi / 100, abs_centi % 100, unit);
 }
 
 static void lcd_draw_right_field(uint16_t y, const char *text, uint16_t color, uint8_t width)

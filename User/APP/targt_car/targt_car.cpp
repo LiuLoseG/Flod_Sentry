@@ -2,7 +2,11 @@
  * @file targt_car.cpp
  * @author Robin Liu (19038200162@163.com)
  * @brief 靶车控制实现
- * @note  两台 DM3519 电机均使用传统模式速度控制(Motor_DM_Control_Method_Normal_Omega):
+ * @note  平动电机使用传统模式 MIT 力矩控制(Motor_DM_Control_Method_Normal_MIT):
+ *        应用层速度 PI 闭环输出力矩(限幅 0.8Nm), 基于转子编码器位置做软限位与停止带限速;
+ *        默认上电位置位于端点, 上电首帧直接建立零点并正常运行(不做专门校准),
+ *        仅在检测到撞限位/堵转时按撞击端重新判断零点并校准;
+ *        转动电机使用传统模式速度控制(Motor_DM_Control_Method_Normal_Omega):
  *        平动电机输出轴角速度 -> 靶车平动线速度; 转动电机输出轴(电机内部减速后)角速度经外置
  *        2.603731 减速齿轮驱动靶车转动自由度, 靶车转动角速度 = 反馈角速度 / 2.603731;
  *        上电默认锁定(目标速度置零); 遥控器左拨动开关与 LCD 屏幕共享目标控制方式,
@@ -13,6 +17,7 @@
  */
 
 #include "targt_car.h"
+#include <math.h>
 #include "bsp_can.h"
 #include "basic_math.h"
 #include "can_distribution.h"
@@ -269,6 +274,13 @@ static void targt_car_gear_channel_config(targt_car_gear_channel_t *channel,
         {
             // 重新初始化波形发生器以清除上次正弦挡遗留的平滑状态, 幅值从 0 平滑起振
             wave_generator_init(&channel->wave, WAVE_SINE, channel->frequency, 0.0f, 0.0f);
+            // 平动正弦初始相位 π, 输出先从 0 向负方向变化: 默认上电位于正端限位(坐标 0),
+            // 先向负方向移动可立即离开限位进入行程内, 避免起始沿正方向顶在正端限位造成堵转/误触发校准;
+            // 转动正弦保持 0 初始相位
+            if (channel == &targt_car.translation_gear)
+            {
+                channel->wave.phase = TARGT_CAR_TRANSLATION_SINE_START_PHASE_RAD;
+            }
             wave_generator_set_amplitude(&channel->wave, channel->speed);
             wave_generator_reset(&channel->wave);
             wave_generator_enable(&channel->wave);
@@ -453,6 +465,359 @@ static void targt_car_gear_channel_update(targt_car_gear_channel_t *channel)
     channel->output = basic_math_constrain(channel->output, -channel->speed_limit, channel->speed_limit);
 }
 
+/*------------------------------------平动MIT力矩闭环辅助函数-------------------------------------------*/
+
+static bool targt_car_translation_output_enabled(void)
+{
+    return targt_car.translation_alive_status && !targt_car.translation_error_latched;
+}
+
+/**
+ * @brief 复位平动速度环状态(离线/掉线锁存/无编码器数据时调用)
+ */
+static void targt_car_translation_controller_reset(void)
+{
+    targt_car.translation_speed_error_radps = 0.0f;
+    targt_car.translation_speed_integral = 0.0f;
+    targt_car.translation_limited_speed = 0.0f;
+    targt_car.translation_limited_speed_sign = 0;
+    targt_car.translation_position_limiting = false;
+    targt_car.translation_torque_cmd_nm = 0.0f;
+    targt_car.motor_target_omega[Targt_Car_Axis_Translation] = 0.0f;
+}
+
+/**
+ * @brief 撞限位后按当前编码器与力矩反馈方向重设零点
+ * @param end_sign +1=正端限位(坐标 0), -1=负端限位(坐标 -总行程)
+ */
+static void targt_car_translation_apply_zero_calibration(const int8_t end_sign)
+{
+    if (end_sign > 0)
+    {
+        targt_car.translation_zero_offset_rad = targt_car.translation_raw_rotor_angle;
+    }
+    else
+    {
+        targt_car.translation_zero_offset_rad =
+            targt_car.translation_raw_rotor_angle + TARGT_CAR_TRANSLATION_STROKE_ROTOR_RAD;
+    }
+    targt_car.translation_position_rotor_rad =
+        targt_car.translation_raw_rotor_angle - targt_car.translation_zero_offset_rad;
+    targt_car.translation_position_m =
+        targt_car.translation_position_rotor_rad /
+        TARGT_CAR_TRANSLATION_GEAR_RATIO * TARGT_CAR_TRANSLATION_PULLEY_RADIUS_M;
+
+    targt_car.translation_zero_calibrated = true;
+    targt_car.translation_zero_cal_count++;
+    targt_car.translation_zero_cooldown_ms = TARGT_CAR_TRANSLATION_ZERO_COOLDOWN_MS;
+    targt_car.translation_contact_debounce = 0U;
+    targt_car.translation_stall_contact_debounce_ms = 0U;
+    targt_car.translation_motion_confirm_ms = 0U;
+    targt_car.translation_motion_hold_ms = 0U;
+    targt_car.translation_motion_sign = 0;
+    targt_car.translation_speed_integral = 0.0f;
+    targt_car.translation_torque_cmd_nm = 0.0f;
+}
+
+/**
+ * @brief 平动撞限位检测与零点判断/校准
+ * @note  只在检测到撞击限位/堵转时执行零点判断与校准(上电端点零点不计入校准次数):
+ *        1) 两端硬限位区(0.01m)内: 力矩反馈达标且速度停滞持续 3ms 即校准到该端;
+ *        2) 任意位置(坐标偏差/上电不在端点/中途受阻): 推动方向(需有足够推动指令)力矩反馈达到阈值
+ *           且速度停滞, 已确认同向有效运动史时去抖 20ms, 否则去抖 800ms,
+ *           按撞击/力矩方向判断端点并重设零点;
+ *        运动史需连续 10ms 超过运动阈值(1.5rad/s)才确认, 避免正弦过零/静止低转矩起步误判撞限位
+ */
+static void targt_car_translation_contact_update(void)
+{
+    if (targt_car.translation_zero_cooldown_ms > 0U)
+    {
+        targt_car.translation_zero_cooldown_ms--;
+    }
+
+    if (!targt_car_translation_output_enabled() || !targt_car.translation_angle_valid)
+    {
+        targt_car.translation_contact_debounce = 0U;
+        targt_car.translation_stall_contact_debounce_ms = 0U;
+        targt_car.translation_motion_confirm_ms = 0U;
+        targt_car.translation_motion_hold_ms = 0U;
+        targt_car.translation_motion_sign = 0;
+        return;
+    }
+
+    const float torque = targt_car.translation_torque_feedback_nm;
+    const float omega = targt_car.now_translation_omega;
+    // 速度停滞必须双向绝对值都低于阈值: 反向减速穿过零速区时不能误判为撞限位
+    const bool omega_stalled = (basic_math_abs(omega) <= TARGT_CAR_TRANSLATION_CONTACT_OMEGA_RADPS);
+
+    // 运动史: 只有连续超过运动阈值才确认有效运动方向(过滤静止/低速/回差小抖动),
+    // 用于区分"运动中撞限位"与"静止顶住限位"
+    if (basic_math_abs(omega) > TARGT_CAR_TRANSLATION_MOTION_OMEGA_RADPS)
+    {
+        if (targt_car.translation_motion_confirm_ms < 255U)
+        {
+            targt_car.translation_motion_confirm_ms++;
+        }
+        if (targt_car.translation_motion_confirm_ms >= TARGT_CAR_TRANSLATION_MOTION_CONFIRM_MS)
+        {
+            targt_car.translation_motion_hold_ms = TARGT_CAR_TRANSLATION_MOTION_HOLD_MS;
+            targt_car.translation_motion_sign = (omega > 0.0f) ? (int8_t)1 : (int8_t)-1;
+        }
+    }
+    else
+    {
+        targt_car.translation_motion_confirm_ms = 0U;
+        if (targt_car.translation_motion_hold_ms > 0U)
+        {
+            targt_car.translation_motion_hold_ms--;
+            if (targt_car.translation_motion_hold_ms == 0U)
+            {
+                targt_car.translation_motion_sign = 0;
+            }
+        }
+    }
+
+    const float limited_speed = targt_car.translation_limited_speed;
+
+    // 1) 两端硬限位区检测: 力矩反馈达标且速度停滞即按所在端校准
+    const float position = targt_car.translation_position_m;
+    const bool positive_zone = (position >= -TARGT_CAR_TRANSLATION_HARD_LIMIT_ZONE_M);
+    const bool negative_zone = (position <=
+                                (-TARGT_CAR_TRANSLATION_STROKE_M + TARGT_CAR_TRANSLATION_HARD_LIMIT_ZONE_M));
+    const bool positive_contact = positive_zone &&
+                                  (torque >= TARGT_CAR_TRANSLATION_CONTACT_TORQUE_NM) &&
+                                  omega_stalled;
+    const bool negative_contact = negative_zone &&
+                                  (torque <= -TARGT_CAR_TRANSLATION_CONTACT_TORQUE_NM) &&
+                                  omega_stalled;
+
+    if ((targt_car.translation_zero_cooldown_ms == 0U) && (positive_contact || negative_contact))
+    {
+        if (targt_car.translation_contact_debounce < 255U)
+        {
+            targt_car.translation_contact_debounce++;
+        }
+        if (targt_car.translation_contact_debounce >= TARGT_CAR_TRANSLATION_CONTACT_DEBOUNCE_MS)
+        {
+            targt_car_translation_apply_zero_calibration(positive_contact ? (int8_t)1 : (int8_t)-1);
+            return;
+        }
+    }
+    else
+    {
+        targt_car.translation_contact_debounce = 0U;
+    }
+
+    // 2) 任意位置撞限位/堵转检测(坐标存在偏差或上电不在端点时也能按撞击端校准零点)
+    const bool pushing_positive = (limited_speed > TARGT_CAR_TRANSLATION_STALL_CONTACT_MIN_SPEED_MPS);
+    const bool pushing_negative = (limited_speed < -TARGT_CAR_TRANSLATION_STALL_CONTACT_MIN_SPEED_MPS);
+    const bool torque_pushing_positive = pushing_positive &&
+                                         (torque >= TARGT_CAR_TRANSLATION_STALL_CONTACT_TORQUE_NM) &&
+                                         omega_stalled;
+    const bool torque_pushing_negative = pushing_negative &&
+                                         (torque <= -TARGT_CAR_TRANSLATION_STALL_CONTACT_TORQUE_NM) &&
+                                         omega_stalled;
+    const bool stall_pushing = torque_pushing_positive || torque_pushing_negative;
+    const int8_t push_sign = torque_pushing_positive ? (int8_t)1 : (int8_t)-1;
+    const bool same_direction_history = (targt_car.translation_motion_hold_ms > 0U) &&
+                                        (targt_car.translation_motion_sign == push_sign);
+
+    if ((targt_car.translation_zero_cooldown_ms == 0U) && stall_pushing)
+    {
+        if (targt_car.translation_stall_contact_debounce_ms < 0xFFFFU)
+        {
+            targt_car.translation_stall_contact_debounce_ms++;
+        }
+        const uint16_t debounce_limit = same_direction_history
+                                            ? TARGT_CAR_TRANSLATION_STALL_CONTACT_MOVING_MS
+                                            : TARGT_CAR_TRANSLATION_STALL_CONTACT_START_MS;
+        if (targt_car.translation_stall_contact_debounce_ms >= debounce_limit)
+        {
+            targt_car_translation_apply_zero_calibration(push_sign);
+            return;
+        }
+    }
+    else
+    {
+        targt_car.translation_stall_contact_debounce_ms = 0U;
+    }
+}
+
+/**
+ * @brief 平动位置软限位限速
+ * @param target_speed 斜坡规划后的目标平动速度, m/s
+ * @return 经软限位限速后的目标速度, m/s (距软限位停止带内置 0)
+ */
+static float targt_car_translation_limit_speed(const float target_speed)
+{
+    if (basic_math_is_invalid_float(target_speed) || !targt_car.translation_angle_valid ||
+        basic_math_is_invalid_float(targt_car.translation_position_m))
+    {
+        return 0.0f;
+    }
+
+    float limited = basic_math_constrain(target_speed,
+                                         -TARGT_CAR_TRANSLATION_SPEED_MAX_MPS,
+                                         TARGT_CAR_TRANSLATION_SPEED_MAX_MPS);
+
+    const float soft_min = -TARGT_CAR_TRANSLATION_STROKE_M + TARGT_CAR_TRANSLATION_SOFT_LIMIT_MARGIN_M;
+    const float soft_max = -TARGT_CAR_TRANSLATION_SOFT_LIMIT_MARGIN_M;
+    const float position = targt_car.translation_position_m;
+
+    // 朝限位方向运动时按规划减速度的制动曲线限速: v_allow = sqrt(2*a_plan*可用距离),
+    // 保证高速时提前减速; 进入停止带/低于最小速度后目标置0, 由速度环主动制动
+    if (limited > 0.0f)
+    {
+        const float usable_distance =
+            (soft_max - position) - TARGT_CAR_TRANSLATION_POSITION_STOP_BAND_M;
+        float allow = (usable_distance > 0.0f)
+                          ? sqrtf(2.0f * TARGT_CAR_TRANSLATION_POSITION_PLAN_DECEL_MPS2 * usable_distance)
+                          : 0.0f;
+        allow = basic_math_constrain(allow, 0.0f, TARGT_CAR_TRANSLATION_SPEED_MAX_MPS);
+        if (allow <= TARGT_CAR_TRANSLATION_POSITION_MIN_SPEED_MPS + 0.0005f)
+        {
+            allow = 0.0f;
+        }
+        if (limited > allow)
+        {
+            limited = allow;
+        }
+    }
+    else if (limited < 0.0f)
+    {
+        const float usable_distance =
+            (position - soft_min) - TARGT_CAR_TRANSLATION_POSITION_STOP_BAND_M;
+        float allow = (usable_distance > 0.0f)
+                          ? sqrtf(2.0f * TARGT_CAR_TRANSLATION_POSITION_PLAN_DECEL_MPS2 * usable_distance)
+                          : 0.0f;
+        allow = basic_math_constrain(allow, 0.0f, TARGT_CAR_TRANSLATION_SPEED_MAX_MPS);
+        if (allow <= TARGT_CAR_TRANSLATION_POSITION_MIN_SPEED_MPS + 0.0005f)
+        {
+            allow = 0.0f;
+        }
+        if (limited < -allow)
+        {
+            limited = -allow;
+        }
+    }
+
+    return limited;
+}
+
+/**
+ * @brief 平动速度 PI 闭环: 目标平动速度 -> 输出轴目标角速度 -> 力矩指令
+ * @note  位置软限位先修正目标速度; 力矩指令限幅 0.8Nm; 零目标近停时切零力矩防爬行
+ */
+static void targt_car_translation_control_update(void)
+{
+    if (!targt_car_translation_output_enabled() || !targt_car.translation_angle_valid)
+    {
+        targt_car_translation_controller_reset();
+        return;
+    }
+
+    const float limited_speed = targt_car_translation_limit_speed(targt_car.slope_translation_speed);
+    targt_car.translation_limited_speed = limited_speed;
+
+    // 目标方向变化(含反向/进入停止带)时清零积分, 避免旧积分残留继续向原方向顶力矩
+    int8_t limited_sign = 0;
+    if (limited_speed > 0.001f)
+    {
+        limited_sign = 1;
+    }
+    else if (limited_speed < -0.001f)
+    {
+        limited_sign = -1;
+    }
+    if (limited_sign != targt_car.translation_limited_speed_sign)
+    {
+        targt_car.translation_speed_integral = 0.0f;
+        targt_car.translation_limited_speed_sign = limited_sign;
+    }
+
+    // 位置限速生效时不允许积分项继续向运动方向顶力矩(只保留制动方向积分),
+    // 否则加减速阶段积累的积分会在限位前阻碍制动, 造成高速冲限位
+    const bool position_limiting =
+        ((targt_car.slope_translation_speed > 0.001f) && (limited_speed < targt_car.slope_translation_speed - 0.0005f)) ||
+        ((targt_car.slope_translation_speed < -0.001f) && (limited_speed > targt_car.slope_translation_speed + 0.0005f));
+    targt_car.translation_position_limiting = position_limiting;
+    if (position_limiting)
+    {
+        if (((limited_speed > 0.0f) && (targt_car.translation_speed_integral > 0.0f)) ||
+            ((limited_speed < 0.0f) && (targt_car.translation_speed_integral < 0.0f)))
+        {
+            targt_car.translation_speed_integral = 0.0f;
+        }
+    }
+
+    float omega_ref = limited_speed / TARGT_CAR_TRANSLATION_PULLEY_RADIUS_M;
+    if (basic_math_is_invalid_float(omega_ref))
+    {
+        omega_ref = 0.0f;
+    }
+    omega_ref = basic_math_constrain(omega_ref,
+                                     -TARGT_CAR_MOTOR_OMEGA_MAX_RADPS,
+                                     TARGT_CAR_MOTOR_OMEGA_MAX_RADPS);
+    targt_car.motor_target_omega[Targt_Car_Axis_Translation] = omega_ref;
+
+    float omega_feedback = targt_car.now_translation_omega;
+    if (basic_math_is_invalid_float(omega_feedback))
+    {
+        omega_feedback = 0.0f;
+    }
+
+    const float error = omega_ref - omega_feedback;
+    targt_car.translation_speed_error_radps = error;
+
+    float torque_cmd = 0.0f;
+    const bool near_stop_zero_target =
+        (basic_math_abs(limited_speed) < 0.001f) &&
+        (basic_math_abs(omega_feedback) < TARGT_CAR_TRANSLATION_STOP_OMEGA_RADPS);
+    const bool near_limit_stalled =
+        targt_car.translation_position_limiting &&
+        (basic_math_abs(limited_speed) <= TARGT_CAR_TRANSLATION_POSITION_STOP_CUT_SPEED_MPS) &&
+        (basic_math_abs(omega_feedback) < TARGT_CAR_TRANSLATION_STOP_OMEGA_RADPS);
+    if (near_stop_zero_target || near_limit_stalled)
+    {
+        // 目标为零或限位减速区近停: 撤销积分并输出零力矩, 避免静止时持续顶转矩或爬行
+        targt_car.translation_speed_integral = 0.0f;
+    }
+    else
+    {
+        const float dt = 0.001f;
+        const float integral_limit = TARGT_CAR_TRANSLATION_SPEED_I_MAX_NM / TARGT_CAR_TRANSLATION_SPEED_KI;
+        float integral_candidate = targt_car.translation_speed_integral + error * dt;
+        const float trial_torque =
+            TARGT_CAR_TRANSLATION_SPEED_KP * error + TARGT_CAR_TRANSLATION_SPEED_KI * integral_candidate;
+
+        // 抗积分饱和: 已饱和且误差继续同向时停止积分
+        if (((trial_torque > TARGT_CAR_TRANSLATION_TORQUE_LIMIT_NM) && (error > 0.0f)) ||
+            ((trial_torque < -TARGT_CAR_TRANSLATION_TORQUE_LIMIT_NM) && (error < 0.0f)))
+        {
+            integral_candidate = targt_car.translation_speed_integral;
+        }
+        integral_candidate = basic_math_constrain(integral_candidate, -integral_limit, integral_limit);
+        if (basic_math_is_invalid_float(integral_candidate))
+        {
+            integral_candidate = 0.0f;
+        }
+        targt_car.translation_speed_integral = integral_candidate;
+
+        torque_cmd = TARGT_CAR_TRANSLATION_SPEED_KP * error +
+                     TARGT_CAR_TRANSLATION_SPEED_KI * targt_car.translation_speed_integral;
+        torque_cmd = basic_math_constrain(torque_cmd,
+                                          -TARGT_CAR_TRANSLATION_TORQUE_LIMIT_NM,
+                                          TARGT_CAR_TRANSLATION_TORQUE_LIMIT_NM);
+    }
+
+    if (basic_math_is_invalid_float(torque_cmd))
+    {
+        torque_cmd = 0.0f;
+        targt_car.translation_speed_integral = 0.0f;
+    }
+    targt_car.translation_torque_cmd_nm = torque_cmd;
+}
+
 /*------------------------------------靶车电机CAN接收对象(注册到统一分发层)-------------------------------------------*/
 
 static void targt_car_translation_motor_rx_client(const volatile FDCAN_RxFrame_TypeDef *frame)
@@ -468,21 +833,31 @@ static void targt_car_rotation_motor_rx_client(const volatile FDCAN_RxFrame_Type
 }
 
 /**
+ * @brief 初始化/复位平动速度斜坡状态(输出清零)
+ */
+static void targt_car_translation_slope_reset(void)
+{
+    targt_car.slope_translation = slope_class();
+    targt_car.slope_translation.init(TARGT_CAR_TRANSLATION_RAMP_ACCEL_MPS2 * 0.001f,
+                                     TARGT_CAR_TRANSLATION_RAMP_DECEL_MPS2 * 0.001f,
+                                     Slope_First_TARGET);
+    targt_car.slope_translation_speed = 0.0f;
+}
+
+/**
  * @brief 初始化速度斜坡状态(仅用于上电初始化, 输出清零)
  * @note  斜坡对象无对外复位接口, 通过重新构造并初始化复位内部规划量;
  *        运行中模式切换不可重置斜坡输出, 否则会造成速度阶跃和力矩冲击
  */
 static void targt_car_slope_init(void)
 {
-    targt_car.slope_translation = slope_class();
+    targt_car_translation_slope_reset();
     targt_car.slope_rotation = slope_class();
-    targt_car.slope_translation.init(0.015f, 0.015f, Slope_First_TARGET); // 平动斜坡步长 0.015 m/s per 1ms
     // 转动斜坡按靶车侧角加速度 0.8 rad/s² 加速、0.4 rad/s² 减速/急停(1ms 步长=rad/s²×0.001),
     // 反向时先平缓降到 0 再平缓反向加速, 急停/LOCK 按 0.4 rad/s² 慢慢减速停下, 降低力矩冲击
     targt_car.slope_rotation.init(TARGT_CAR_ROTATION_RAMP_ACCEL_RADPS2 * 0.001f,
                                   TARGT_CAR_ROTATION_RAMP_DECEL_RADPS2 * 0.001f,
                                   Slope_First_TARGET);
-    targt_car.slope_translation_speed = 0.0f;
     targt_car.slope_rotation_speed = 0.0f;
 }
 
@@ -495,9 +870,16 @@ void targt_car_init(void)
     // 1. 绑定遥控器对象
     targt_car.crsf = &crsf;
 
-    // 2. 初始化电机参数(传统模式速度控制, 驱动内部自动将发送 ID 偏移为 CAN_TX_ID + 0x200)
-    // 量程参数必须与 DM 上位机配置的 PMAX/VMAX/TMAX 保持一致: PMAX=3.1415926rad, VMAX=45rad/s, TMAX=18Nm
-    targt_car.translation_motor.init(&hfdcan1, 0x11, 0x01, Motor_DM_Control_Method_Normal_Omega, 3.1415926f, 45.0f, 18.0f); // 平动电机
+    // 2. 初始化电机参数
+    //    平动: MIT 力矩模式, 应用层自闭环速度环/位置软限位, 力矩指令在应用层限幅 0.8Nm
+    //    转动: 传统模式速度控制, 驱动内部自动将发送 ID 偏移为 CAN_TX_ID + 0x200
+    //    量程参数必须与 DM 上位机配置的 PMAX/VMAX/TMAX 保持一致: PMAX=3.1415926rad, VMAX=45rad/s, TMAX=18Nm
+    targt_car.translation_motor.init(&hfdcan1, 0x11, 0x01, Motor_DM_Control_Method_Normal_MIT, 3.1415926f, 45.0f, 18.0f); // 平动电机
+    targt_car.translation_motor.set_control_angle(0.0f);
+    targt_car.translation_motor.set_control_omega(0.0f);
+    targt_car.translation_motor.set_control_torque(0.0f);
+    targt_car.translation_motor.set_k_p(0.0f);
+    targt_car.translation_motor.set_k_d(0.0f);
     targt_car.rotation_motor.init(&hfdcan1, 0x12, 0x02, Motor_DM_Control_Method_Normal_Omega, 3.1415926f, 45.0f, 18.0f);    // 转动电机
 
     // 3. 初始化速度斜坡(目标值优先, 无需外部反馈参与规划, 起停平滑)
@@ -522,6 +904,30 @@ void targt_car_init(void)
     targt_car.rotation_error_latched = false;
     targt_car.error_flag = true;
     targt_car.error_latched = false;
+
+    // 平动编码器/力矩闭环/位置软限位状态复位(默认上电位置位于端点,
+    // 首帧编码器直接作为正端零点基准并正常运行, 撞限位时再按撞击端重新校准)
+    targt_car.translation_raw_rotor_angle = 0.0f;
+    targt_car.translation_zero_offset_rad = 0.0f;
+    targt_car.translation_position_rotor_rad = 0.0f;
+    targt_car.translation_position_m = 0.0f;
+    targt_car.translation_torque_feedback_nm = 0.0f;
+    targt_car.translation_torque_cmd_nm = 0.0f;
+    targt_car.translation_speed_error_radps = 0.0f;
+    targt_car.translation_speed_integral = 0.0f;
+    targt_car.translation_limited_speed = 0.0f;
+    targt_car.translation_limited_speed_sign = 0;
+    targt_car.translation_position_limiting = false;
+    targt_car.translation_travel_direction = -1;
+    targt_car.translation_angle_valid = false;
+    targt_car.translation_zero_calibrated = false;
+    targt_car.translation_zero_cal_count = 0U;
+    targt_car.translation_contact_debounce = 0U;
+    targt_car.translation_stall_contact_debounce_ms = 0U;
+    targt_car.translation_motion_confirm_ms = 0U;
+    targt_car.translation_motion_hold_ms = 0U;
+    targt_car.translation_motion_sign = 0;
+    targt_car.translation_zero_cooldown_ms = 0U;
 
     // 初始化平动/转动挡位通道(默认停止挡, 正弦频率 0.1Hz)
     // 变化挡: 平动固定步进 0.1m/s、最低间隔 4s; 转动固定步进 0.5rad/s、最低间隔 5s
@@ -703,15 +1109,50 @@ void targt_car_update_measure(void)
     targt_car.now_rotation_omega = targt_car.lowpass_filter[Targt_Car_Axis_Rotation].get_out() /
                                    TARGT_CAR_ROTATION_OUTPUT_GEAR_RATIO;
 
-    // 平动线速度 = 输出轴角速度 * 驱动轮等效半径; 转动角速度 = 靶车转动角速度(rad/s)
-    targt_car.now_translation_speed = targt_car.now_translation_omega * 0.0761f;
+    // 平动线速度 = 输出轴角速度 * 同步轮半径; 转动角速度 = 靶车转动角速度(rad/s)
+    targt_car.now_translation_speed = targt_car.now_translation_omega * TARGT_CAR_TRANSLATION_PULLEY_RADIUS_M;
     targt_car.now_rotation_speed = targt_car.now_rotation_omega;
+
+    // 平动编码器(减速前转子侧多圈角)与输出轴力矩反馈
+    if (targt_car.translation_alive_status)
+    {
+        const float raw_rotor_angle = targt_car.translation_motor.get_total_angle();
+        if (!basic_math_is_invalid_float(raw_rotor_angle))
+        {
+            if (!targt_car.translation_angle_valid)
+            {
+                // 默认上电位置位于端点(正端限位, 坐标 0): 首帧编码器值不要求为零,
+                // 直接作为正端零点基准并正常运行, 不做专门回零/校准流程;
+                // 仅在后续检测到撞限位/堵转时按撞击端重新判断零点并校准
+                targt_car.translation_zero_offset_rad = raw_rotor_angle;
+                targt_car.translation_zero_calibrated = true;
+                targt_car.translation_angle_valid = true;
+            }
+            targt_car.translation_raw_rotor_angle = raw_rotor_angle;
+            targt_car.translation_position_rotor_rad =
+                raw_rotor_angle - targt_car.translation_zero_offset_rad;
+            targt_car.translation_position_m =
+                targt_car.translation_position_rotor_rad /
+                TARGT_CAR_TRANSLATION_GEAR_RATIO * TARGT_CAR_TRANSLATION_PULLEY_RADIUS_M;
+        }
+
+        const float torque_feedback = targt_car.translation_motor.get_now_torque();
+        targt_car.translation_torque_feedback_nm =
+            basic_math_is_invalid_float(torque_feedback) ? 0.0f : torque_feedback;
+    }
+    else
+    {
+        targt_car.translation_torque_feedback_nm = 0.0f;
+    }
 
     // 读取电机温度
     targt_car.motor_mos_temperature[Targt_Car_Axis_Translation] = targt_car.translation_motor.get_now_mos_temperature();
     targt_car.motor_mos_temperature[Targt_Car_Axis_Rotation] = targt_car.rotation_motor.get_now_mos_temperature();
     targt_car.motor_rotor_temperature[Targt_Car_Axis_Translation] = targt_car.translation_motor.get_now_rotor_temperature();
     targt_car.motor_rotor_temperature[Targt_Car_Axis_Rotation] = targt_car.rotation_motor.get_now_rotor_temperature();
+
+    // 平动撞限位检测与零点重校准(依赖本周期刚更新的位置/力矩/速度)
+    targt_car_translation_contact_update();
 }
 
 /**
@@ -729,11 +1170,12 @@ void targt_car_whole_remote_control(void)
         return;
     }
 
-    const float rc_translation_speed = basic_math_dead_constrain(
+    // 平动速度只设置幅值(不区分正负), 遥控器摇杆只映射平动速度大小; 方向由自动往复决定
+    const float rc_translation_speed = basic_math_abs(basic_math_dead_constrain(
         targt_car.crsf->get_right_y() * TARGT_CAR_TRANSLATION_SPEED_MAX_MPS,
         -TARGT_CAR_TRANSLATION_SPEED_MAX_MPS,
         TARGT_CAR_TRANSLATION_SPEED_MAX_MPS,
-        0.08f); // 满杆平动速度 1.8 m/s
+        0.08f)); // 满杆平动速度 1.8 m/s(幅值)
 
     const float rc_rotation_speed = basic_math_dead_constrain(
         targt_car.crsf->get_left_y() * TARGT_CAR_ROTATION_SPEED_MAX_RADPS,
@@ -756,9 +1198,10 @@ void targt_car_whole_remote_control(void)
 }
 
 /**
- * @brief 设置靶车目标平动速度(同步配置平动匀速挡)
- * @param __speed 目标平动速度, m/s, 限幅到 [-1.8, 1.8]
- * @note  屏幕/外部接口设置后直接作为靶车当前目标速度生效(手动/自动模式均生效);
+ * @brief 设置靶车目标平动速度幅值(同步配置平动匀速挡)
+ * @param __speed 目标平动速度幅值, m/s, 取绝对值并限幅到 [0, 1.8], 方向由自动往复决定
+ * @note  屏幕/外部接口设置后直接作为靶车当前目标速度幅值生效(手动/自动匀速模式均生效);
+ *        MANU 与 AUTO 匀速挡下按该幅值在两端软限位之间自动往复运动;
  *        平动电机离线时忽略配置, 目标速度保持 0, 挡位保持默认参数配置
  */
 void targt_car_set_translation_speed(const float &__speed)
@@ -768,9 +1211,10 @@ void targt_car_set_translation_speed(const float &__speed)
         targt_car_axis_enforce_offline_defaults();
         return;
     }
+    const float magnitude = basic_math_abs(targt_car_sanitize_speed(__speed, TARGT_CAR_TRANSLATION_SPEED_MAX_MPS));
     targt_car_gear_channel_config(&targt_car.translation_gear, Targt_Car_Gear_Constant,
-                                  __speed, targt_car.translation_gear.frequency);
-    targt_car.target_translation_speed = targt_car.translation_gear.speed;
+                                  magnitude, targt_car.translation_gear.frequency);
+    targt_car.target_translation_speed = magnitude;
 }
 
 /**
@@ -806,7 +1250,7 @@ void targt_car_set_speed(const float &__translation_speed, const float &__rotati
 /**
  * @brief 设置平动挡位
  * @param __gear 挡位模式(停止/匀速/正弦波/变化)
- * @param __speed 匀速挡速度或正弦挡幅值, m/s, 带方向, 限幅 ±1.8
+ * @param __speed 匀速挡速度幅值或正弦挡幅值, m/s, 取绝对值, 限幅 [0, 1.8]
  * @param __frequency 正弦挡频率, Hz, 范围 [0.01, 1.0]
  * @note  平动与转动挡位独立; 挡位切换时重置正弦相位, 目标速度变化由斜坡函数限制
  */
@@ -817,7 +1261,8 @@ void targt_car_set_translation_gear(const targt_car_gear_e &__gear, const float 
         targt_car_axis_enforce_offline_defaults();
         return;
     }
-    targt_car_gear_channel_config(&targt_car.translation_gear, __gear, __speed, __frequency);
+    const float magnitude = basic_math_abs(targt_car_sanitize_speed(__speed, TARGT_CAR_TRANSLATION_SPEED_MAX_MPS));
+    targt_car_gear_channel_config(&targt_car.translation_gear, __gear, magnitude, __frequency);
 }
 
 /**
@@ -897,7 +1342,7 @@ void targt_car_set_rotation_random(const float &__amplitude, const float &__inte
 
 /**
  * @brief 单独设置平动挡位速度/正弦幅值
- * @param __speed 平动速度或正弦幅值, m/s, 限幅 ±1.8
+ * @param __speed 平动速度幅值或正弦幅值, m/s, 取绝对值并限幅 [0, 1.8]
  */
 void targt_car_set_translation_gear_speed(const float &__speed)
 {
@@ -906,7 +1351,8 @@ void targt_car_set_translation_gear_speed(const float &__speed)
         targt_car_axis_enforce_offline_defaults();
         return;
     }
-    targt_car.translation_gear.speed = targt_car_sanitize_speed(__speed, targt_car.translation_gear.speed_limit);
+    targt_car.translation_gear.speed =
+        basic_math_abs(targt_car_sanitize_speed(__speed, targt_car.translation_gear.speed_limit));
     wave_generator_set_amplitude(&targt_car.translation_gear.wave, targt_car.translation_gear.speed);
 }
 
@@ -1082,7 +1528,7 @@ void targt_car_overall_mobile_control(void)
             break;
     }
 
-    // 目标速度数值安全与限幅: 平动 ±1.8 m/s, 转动 ±8.0 rad/s
+    // 目标速度数值安全与限幅: 平动 ±1.8 m/s(自动往复模式仅使用幅值), 转动 ±8.0 rad/s
     if (basic_math_is_invalid_float(targt_car.target_translation_speed))
     {
         targt_car.target_translation_speed = 0.0f;
@@ -1103,6 +1549,48 @@ void targt_car_overall_mobile_control(void)
     // 只要有一个电机在线且未锁存, 该轴即可按已配置的模式与参数运行
     const bool translation_output_enabled = targt_car.translation_alive_status && !targt_car.translation_error_latched;
     const bool rotation_output_enabled = targt_car.rotation_alive_status && !targt_car.rotation_error_latched;
+
+    // 平动速度只表示幅值, MANU 与 AUTO 匀速挡在两端软限位之间按该幅值自动往复:
+    // 到达换向点后翻转方向并从 0 重新建立反向斜坡, 实现平滑折返
+    const bool translation_reciprocate_mode =
+        (targt_car.now_method == Targt_Car_Manual_Method) ||
+        ((targt_car.now_method == Targt_Car_Pro_Auto_Method) &&
+         (targt_car.translation_gear.gear == Targt_Car_Gear_Constant));
+    if (translation_output_enabled && translation_reciprocate_mode)
+    {
+        const float magnitude = basic_math_abs(targt_car.target_translation_speed);
+        if (magnitude > 0.0f)
+        {
+            const float reverse_at_positive =
+                (-TARGT_CAR_TRANSLATION_SOFT_LIMIT_MARGIN_M) -
+                TARGT_CAR_TRANSLATION_POSITION_STOP_BAND_M -
+                TARGT_CAR_TRANSLATION_RECIPROCATE_EXTRA_MARGIN_M;
+            const float reverse_at_negative =
+                (-TARGT_CAR_TRANSLATION_STROKE_M + TARGT_CAR_TRANSLATION_SOFT_LIMIT_MARGIN_M) +
+                TARGT_CAR_TRANSLATION_POSITION_STOP_BAND_M +
+                TARGT_CAR_TRANSLATION_RECIPROCATE_EXTRA_MARGIN_M;
+            bool reverse_direction = false;
+            if ((targt_car.translation_travel_direction > 0) &&
+                (targt_car.translation_position_m >= reverse_at_positive))
+            {
+                targt_car.translation_travel_direction = -1;
+                reverse_direction = true;
+            }
+            else if ((targt_car.translation_travel_direction < 0) &&
+                     (targt_car.translation_position_m <= reverse_at_negative))
+            {
+                targt_car.translation_travel_direction = 1;
+                reverse_direction = true;
+            }
+            if (reverse_direction)
+            {
+                targt_car_translation_slope_reset();
+            }
+            targt_car.target_translation_speed =
+                (float)targt_car.translation_travel_direction * magnitude;
+        }
+    }
+
     const float slope_target_translation = translation_output_enabled ? targt_car.target_translation_speed : 0.0f;
     const float slope_target_rotation = rotation_output_enabled ? targt_car.target_rotation_speed : 0.0f;
 
@@ -1118,23 +1606,19 @@ void targt_car_overall_mobile_control(void)
 
 /**
  * @brief 靶车电机计算与下发
- * @note  将规划速度换算为电机输出轴角速度, 使用 DM 传统模式速度报文下发
+ * @note  平动: 位置软限位 -> 速度 PI -> MIT 力矩指令(±0.8Nm); 转动: 传统模式速度报文
  */
 void targt_car_motor_calculate(void)
 {
-    // 速度换算: 平动 v(m/s) / R(m) = omega(rad/s);
-    // 转动: 靶车目标角速度 × 外置齿轮比 2.603731 = 电机输出轴目标角速度(电机反馈/控制均为输出轴侧)
-    const float raw_translation_omega = targt_car.slope_translation_speed / 0.0761f;
+    // 转动速度换算: 靶车目标角速度 × 外置齿轮比 2.603731 = 电机输出轴目标角速度
     const float raw_rotation_omega = targt_car.slope_rotation_speed * TARGT_CAR_ROTATION_OUTPUT_GEAR_RATIO;
-    const float translation_omega = basic_math_is_invalid_float(raw_translation_omega) ? 0.0f : raw_translation_omega;
     const float rotation_omega = basic_math_is_invalid_float(raw_rotation_omega) ? 0.0f : raw_rotation_omega;
+    targt_car.motor_target_omega[Targt_Car_Axis_Rotation] =
+        basic_math_constrain(rotation_omega, -TARGT_CAR_MOTOR_OMEGA_MAX_RADPS, TARGT_CAR_MOTOR_OMEGA_MAX_RADPS);
 
-    // 二次限幅到 DM 速度模式量程, 防止超过上位机 VMAX
-    targt_car.motor_target_omega[Targt_Car_Axis_Translation] = basic_math_constrain(translation_omega, -30.0f, 30.0f);
-    targt_car.motor_target_omega[Targt_Car_Axis_Rotation] = basic_math_constrain(rotation_omega, -30.0f, 30.0f);
-
-    // 速度模式下发目标角速度, 由驱动完成使能/清错/组帧发送
-    targt_car.translation_motor.set_control_omega(targt_car.motor_target_omega[Targt_Car_Axis_Translation]);
+    // 平动 MIT 力矩闭环: 速度 PI + 位置软限位/停止带, 输出力矩指令
+    targt_car_translation_control_update();
+    targt_car.translation_motor.set_control_torque(targt_car.translation_torque_cmd_nm);
     targt_car.translation_motor.calculate_callback();
 
     targt_car.rotation_motor.set_control_omega(targt_car.motor_target_omega[Targt_Car_Axis_Rotation]);

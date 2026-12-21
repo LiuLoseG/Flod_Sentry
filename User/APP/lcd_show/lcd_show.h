@@ -6,6 +6,7 @@
  *        1) 显示当前靶车控制方式(targt_car.now_method), 遥控器在线时附带 RC 标识;
  *        2) 设置目标控制方式(targt_car_set_target_method);
  *        3) 设置平动/转动目标速度(targt_car_set_translation_speed / targt_car_set_rotation_speed);
+ *           平动速度仅设置幅值(0~1.8m/s, 不区分正负), 由控制层自动往复运动;
  *        左/右键暂存调整(待确定项橙色), 中间键(PRESS)确定当前条目后生效;
  *        Mode 行左右键切换模式时立即显示对应模式的配置界面(MANU 显示 Vset/Wset, AUTO 显示配置列表,
  *        LOCK 显示锁定界面), 确定前不改变靶车实际目标方式与目标速度;
@@ -54,8 +55,8 @@
 #define LCD_ACTUAL_REFRESH_DIV  20U                                     // 实际速度刷新分频(5ms * 20 = 100ms)
 
 /*------------------------------------速度设置参数------------------------------------*/
-#define LCD_TRANSLATION_SPEED_MAX_CENTI      180                         // 平动速度上限, 0.01m/s 单位(±1.8m/s)
-#define LCD_TRANSLATION_SPEED_STEP_CENTI     5                           // 平动速度步进 0.05m/s
+#define LCD_TRANSLATION_SPEED_MAX_CENTI      180                         // 平动速度幅值上限, 0.01m/s 单位(0~1.8m/s, 无正负)
+#define LCD_TRANSLATION_SPEED_STEP_CENTI     5                           // 平动速度幅值步进 0.05m/s
 #define LCD_ROTATION_SPEED_MAX_TENTHS       80                          // 转动速度上限, 0.1rad/s 单位(±8.0rad/s)
 #define LCD_ROTATION_SPEED_STEP_TENTHS      5                           // AUTO 转动速度步进 0.5rad/s
 #define LCD_MANUAL_ROTATION_SPEED_STEP_TENTHS 1                         // MANU 转动速度步进 0.1rad/s
