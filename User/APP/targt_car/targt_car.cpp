@@ -3,7 +3,8 @@
  * @author Robin Liu (19038200162@163.com)
  * @brief 靶车控制实现
  * @note  两台 DM3519 电机均使用传统模式速度控制(Motor_DM_Control_Method_Normal_Omega):
- *        平动电机输出轴角速度 -> 靶车平动线速度; 转动电机输出轴角速度 -> 靶车转动角速度。
+ *        平动电机输出轴角速度 -> 靶车平动线速度; 转动电机输出轴(电机内部减速后)角速度经外置
+ *        2.603731 减速齿轮驱动靶车转动自由度, 靶车转动角速度 = 反馈角速度 / 2.603731;
  *        上电默认锁定(目标速度置零); 遥控器左拨动开关与 LCD 屏幕共享目标控制方式,
  *        任一方式均可切换目标控制方式与设置速度, 遥控器在线/离线时屏幕均可正常设置与显示;
  * @date 2026-12-20
@@ -38,7 +39,50 @@ static float targt_car_remote_last_rotation_speed = 0.0f;
 /*------------------------------------挡位控制辅助函数-------------------------------------------*/
 
 /**
- * @brief 初始化挡位通道(默认停止挡, 正弦频率 0.5Hz)
+ * @brief 将挡位通道恢复为默认参数配置(停止挡/零速/默认频率与变化/随机状态)
+ * @param channel 挡位通道
+ * @note  保留该轴固定参数 speed_limit / varying_step / varying_min_step_time;
+ *        用于电机离线时保持默认参数配置
+ */
+static void targt_car_gear_channel_reset_defaults(targt_car_gear_channel_t *channel)
+{
+    channel->gear = Targt_Car_Gear_Stop;
+    channel->speed = 0.0f;
+    channel->frequency = 0.1f;
+    channel->output = 0.0f;
+    channel->varying_step_time = 8.0f;
+    channel->varying_elapsed_time = 0.0f;
+    channel->varying_half_steps = 0U;
+    channel->varying_level_index = 0U;
+    channel->varying_direction = 1;
+    channel->random_interval = TARGT_CAR_RANDOM_INTERVAL_DEFAULT_S;
+    channel->random_elapsed_time = 0.0f;
+    channel->random_target = 0.0f;
+    channel->random_accel = 0.0f;
+    channel->random_seed = 0x9E3779B9U;
+
+    wave_generator_init(&channel->wave, WAVE_SINE, 0.1f, 0.0f, 0.0f);
+    wave_generator_disable(&channel->wave);
+}
+
+static bool targt_car_gear_channel_is_default(const targt_car_gear_channel_t *channel)
+{
+    return (channel->gear == Targt_Car_Gear_Stop) &&
+           (channel->speed == 0.0f) &&
+           (channel->frequency == 0.1f) &&
+           (channel->output == 0.0f) &&
+           (channel->varying_step_time == 8.0f) &&
+           (channel->varying_half_steps == 0U) &&
+           (channel->varying_level_index == 0U) &&
+           (channel->varying_direction == 1) &&
+           (channel->random_interval == TARGT_CAR_RANDOM_INTERVAL_DEFAULT_S) &&
+           (channel->random_target == 0.0f) &&
+           (channel->random_accel == 0.0f) &&
+           (channel->wave.flag.enable == false);
+}
+
+/**
+ * @brief 初始化挡位通道(默认停止挡, 正弦频率 0.1Hz)
  * @param channel 挡位通道
  * @param __speed_limit 该轴速度/幅值限幅, 平动 m/s, 转动 rad/s
  * @param __varying_step 变化挡固定步进, 平动 0.1m/s, 转动 0.5rad/s
@@ -49,21 +93,44 @@ static void targt_car_gear_channel_init(targt_car_gear_channel_t *channel,
                                         const float &__varying_step,
                                         const float &__varying_min_time)
 {
-    channel->gear = Targt_Car_Gear_Stop;
     channel->speed_limit = __speed_limit;
-    channel->speed = 0.0f;
-    channel->frequency = 0.5f;
-    channel->output = 0.0f;
     channel->varying_step = __varying_step;
     channel->varying_min_step_time = __varying_min_time;
-    channel->varying_step_time = 8.0f;
-    channel->varying_elapsed_time = 0.0f;
-    channel->varying_half_steps = 0U;
-    channel->varying_level_index = 0U;
-    channel->varying_direction = 1;
+    targt_car_gear_channel_reset_defaults(channel);
+}
 
-    wave_generator_init(&channel->wave, WAVE_SINE, 0.5f, 0.0f, 0.0f);
-    wave_generator_disable(&channel->wave);
+static bool targt_car_translation_online(void)
+{
+    return targt_car.translation_alive_status;
+}
+
+static bool targt_car_rotation_online(void)
+{
+    return targt_car.rotation_alive_status;
+}
+
+/**
+ * @brief 电机离线轴的安全约束: 目标速度保持 0, 挡位参数保持默认配置
+ * @note  平动/转动分别判断, 仅约束离线轴, 在线轴不受影响
+ */
+static void targt_car_axis_enforce_offline_defaults(void)
+{
+    if (!targt_car_translation_online())
+    {
+        targt_car.target_translation_speed = 0.0f;
+        if (!targt_car_gear_channel_is_default(&targt_car.translation_gear))
+        {
+            targt_car_gear_channel_reset_defaults(&targt_car.translation_gear);
+        }
+    }
+    if (!targt_car_rotation_online())
+    {
+        targt_car.target_rotation_speed = 0.0f;
+        if (!targt_car_gear_channel_is_default(&targt_car.rotation_gear))
+        {
+            targt_car_gear_channel_reset_defaults(&targt_car.rotation_gear);
+        }
+    }
 }
 
 static float targt_car_sanitize_speed(const float &__speed, const float &__limit)
@@ -76,9 +143,9 @@ static float targt_car_sanitize_frequency(const float &__frequency)
 {
     if (basic_math_is_invalid_float(__frequency))
     {
-        return 0.5f;
+        return 0.1f;
     }
-    return basic_math_constrain(__frequency, 0.01f, 5.0f);
+    return basic_math_constrain(__frequency, TARGT_CAR_SINE_FREQ_MIN_HZ, TARGT_CAR_SINE_FREQ_MAX_HZ);
 }
 
 static float targt_car_sanitize_varying_step_time(const float &__time, const float &__min_time)
@@ -89,6 +156,35 @@ static float targt_car_sanitize_varying_step_time(const float &__time, const flo
         return (min_time > 8.0f) ? min_time : 8.0f;
     }
     return basic_math_constrain(__time, min_time, 3600.0f);
+}
+
+static float targt_car_sanitize_random_interval(const float &__interval, const float &__min_interval)
+{
+    const float min_interval = basic_math_is_invalid_float(__min_interval) ? 0.0f : __min_interval;
+    if (basic_math_is_invalid_float(__interval))
+    {
+        return basic_math_constrain(TARGT_CAR_RANDOM_INTERVAL_DEFAULT_S, min_interval, TARGT_CAR_RANDOM_INTERVAL_MAX_S);
+    }
+    return basic_math_constrain(__interval, min_interval, TARGT_CAR_RANDOM_INTERVAL_MAX_S);
+}
+
+/**
+ * @brief xorshift32 伪随机数, 映射到 [-1, 1)
+ * @param seed 随机数状态(非 0)
+ * @return [-1, 1) 均匀分布浮点数
+ */
+static float targt_car_random_unit(uint32_t *seed)
+{
+    uint32_t x = *seed;
+    if (x == 0U)
+    {
+        x = 0x9E3779B9U;
+    }
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *seed = x;
+    return ((float)(x >> 8) * (2.0f / 16777216.0f)) - 1.0f;
 }
 
 static bool targt_car_gear_is_active(const targt_car_gear_channel_t &__channel)
@@ -130,10 +226,31 @@ static void targt_car_gear_channel_config(targt_car_gear_channel_t *channel,
         }
         channel->varying_step_time = targt_car_sanitize_varying_step_time(channel->varying_step_time, channel->varying_min_step_time);
         channel->varying_half_steps = (uint8_t)half_steps;
+        channel->speed = (float)half_steps * step; // 幅值按固定步进取整, 实际最大幅值即 N*step
         channel->varying_level_index = 0U;
         channel->varying_direction = 1;
         channel->varying_elapsed_time = 0.0f;
-        channel->output = (half_steps > 0) ? -((float)half_steps * step) : 0.0f;
+        channel->output = (half_steps > 0) ? -channel->speed : 0.0f;
+        wave_generator_disable(&channel->wave);
+        return;
+    }
+
+    if (__gear == Targt_Car_Gear_Random)
+    {
+        // 随机挡: 最大幅值取绝对值, 随机目标在 ±幅值内缓慢无规律变化(转动使用)
+        channel->speed = basic_math_constrain(basic_math_abs(channel->speed), 0.0f, channel->speed_limit);
+        channel->random_interval = targt_car_sanitize_random_interval(channel->random_interval, channel->varying_min_step_time);
+        channel->random_elapsed_time = 0.0f;
+        channel->random_accel = 0.0f;
+        channel->output = 0.0f; // 从 0 缓慢起振, 由限制后的加速度平滑过渡
+        // 随机种子混入当前系统节拍与轴限幅, 每次进入随机挡序列不同
+        channel->random_seed = 0x9E3779B9U ^ (uint32_t)osKernelGetTickCount() ^
+                               (uint32_t)(channel->speed_limit * 1000.0f);
+        if (channel->random_seed == 0U)
+        {
+            channel->random_seed = 0xA5A5A5A5U;
+        }
+        channel->random_target = targt_car_random_unit(&channel->random_seed) * channel->speed;
         wave_generator_disable(&channel->wave);
         return;
     }
@@ -144,6 +261,9 @@ static void targt_car_gear_channel_config(targt_car_gear_channel_t *channel,
         channel->varying_level_index = 0U;
         channel->varying_direction = 1;
         channel->varying_elapsed_time = 0.0f;
+        channel->random_elapsed_time = 0.0f;
+        channel->random_target = 0.0f;
+        channel->random_accel = 0.0f;
 
         if (__gear == Targt_Car_Gear_Sine)
         {
@@ -256,6 +376,69 @@ static void targt_car_gear_channel_update(targt_car_gear_channel_t *channel)
             break;
         }
 
+        case Targt_Car_Gear_Random:
+        {
+            // 随机挡: 在 ±最大幅值内无规律缓慢变化; 每 random_interval 更新随机目标,
+            // 速度变化率受最大加速度限制并做一阶平滑, 输出连续无突变, 避免力矩冲击
+            const float raw_amplitude = basic_math_is_invalid_float(channel->speed) ? 0.0f : basic_math_abs(channel->speed);
+            const float amplitude = basic_math_constrain(raw_amplitude, 0.0f, channel->speed_limit);
+            if (amplitude <= 0.0f)
+            {
+                channel->random_elapsed_time = 0.0f;
+                channel->random_target = 0.0f;
+                channel->random_accel = 0.0f;
+                channel->output = 0.0f;
+                break;
+            }
+            const float interval = targt_car_sanitize_random_interval(channel->random_interval, channel->varying_min_step_time);
+            channel->random_interval = interval;
+            if (basic_math_is_invalid_float(channel->random_elapsed_time) || (channel->random_elapsed_time < 0.0f))
+            {
+                channel->random_elapsed_time = 0.0f;
+            }
+            if (basic_math_is_invalid_float(channel->random_target))
+            {
+                channel->random_target = 0.0f;
+            }
+            channel->random_target = basic_math_constrain(channel->random_target, -amplitude, amplitude);
+            channel->random_elapsed_time += 0.001f;
+            if (channel->random_elapsed_time >= interval)
+            {
+                channel->random_elapsed_time = 0.0f;
+                float next_target = targt_car_random_unit(&channel->random_seed) * amplitude;
+                if (basic_math_abs(next_target - channel->random_target) < (0.1f * amplitude))
+                {
+                    // 避免连续随机目标几乎相同, 保持无规律变化; 上一目标接近 0 时改取 ±0.5A
+                    if (basic_math_abs(channel->random_target) < (0.1f * amplitude))
+                    {
+                        next_target = (next_target >= 0.0f) ? (0.5f * amplitude) : (-0.5f * amplitude);
+                    }
+                    else
+                    {
+                        next_target = -channel->random_target;
+                    }
+                }
+                channel->random_target = basic_math_constrain(next_target, -amplitude, amplitude);
+            }
+            if (basic_math_is_invalid_float(channel->output))
+            {
+                channel->output = 0.0f;
+            }
+            if (basic_math_is_invalid_float(channel->random_accel))
+            {
+                channel->random_accel = 0.0f;
+            }
+            const float desired_accel = basic_math_constrain(
+                (channel->random_target - channel->output) / TARGT_CAR_RANDOM_APPROACH_TIME_S,
+                -TARGT_CAR_RANDOM_MAX_ACCEL_RADPS2,
+                TARGT_CAR_RANDOM_MAX_ACCEL_RADPS2);
+            const float accel_alpha = 0.001f / TARGT_CAR_RANDOM_ACCEL_TAU_S;
+            channel->random_accel += (desired_accel - channel->random_accel) * accel_alpha;
+            channel->output += channel->random_accel * 0.001f;
+            channel->output = basic_math_constrain(channel->output, -amplitude, amplitude);
+            break;
+        }
+
         case Targt_Car_Gear_Stop:
         default:
             channel->output = 0.0f;
@@ -294,7 +477,11 @@ static void targt_car_slope_init(void)
     targt_car.slope_translation = slope_class();
     targt_car.slope_rotation = slope_class();
     targt_car.slope_translation.init(0.015f, 0.015f, Slope_First_TARGET); // 平动斜坡步长 0.015 m/s per 1ms
-    targt_car.slope_rotation.init(0.012f, 0.012f, Slope_First_TARGET);    // 转动斜坡步长 0.012 rad/s per 1ms
+    // 转动斜坡按靶车侧角加速度 0.8 rad/s² 加速、0.4 rad/s² 减速/急停(1ms 步长=rad/s²×0.001),
+    // 反向时先平缓降到 0 再平缓反向加速, 急停/LOCK 按 0.4 rad/s² 慢慢减速停下, 降低力矩冲击
+    targt_car.slope_rotation.init(TARGT_CAR_ROTATION_RAMP_ACCEL_RADPS2 * 0.001f,
+                                  TARGT_CAR_ROTATION_RAMP_DECEL_RADPS2 * 0.001f,
+                                  Slope_First_TARGET);
     targt_car.slope_translation_speed = 0.0f;
     targt_car.slope_rotation_speed = 0.0f;
 }
@@ -309,9 +496,9 @@ void targt_car_init(void)
     targt_car.crsf = &crsf;
 
     // 2. 初始化电机参数(传统模式速度控制, 驱动内部自动将发送 ID 偏移为 CAN_TX_ID + 0x200)
-    // 量程参数必须与 DM 上位机配置的 PMAX/VMAX/TMAX 保持一致: PMAX=3.1415926rad, VMAX=30rad/s, TMAX=10Nm
-    targt_car.translation_motor.init(&hfdcan1, 0x11, 0x01, Motor_DM_Control_Method_Normal_Omega, 3.1415926f, 30.0f, 10.0f); // 平动电机
-    targt_car.rotation_motor.init(&hfdcan1, 0x12, 0x02, Motor_DM_Control_Method_Normal_Omega, 3.1415926f, 30.0f, 10.0f);    // 转动电机
+    // 量程参数必须与 DM 上位机配置的 PMAX/VMAX/TMAX 保持一致: PMAX=3.1415926rad, VMAX=45rad/s, TMAX=18Nm
+    targt_car.translation_motor.init(&hfdcan1, 0x11, 0x01, Motor_DM_Control_Method_Normal_Omega, 3.1415926f, 45.0f, 18.0f); // 平动电机
+    targt_car.rotation_motor.init(&hfdcan1, 0x12, 0x02, Motor_DM_Control_Method_Normal_Omega, 3.1415926f, 45.0f, 18.0f);    // 转动电机
 
     // 3. 初始化速度斜坡(目标值优先, 无需外部反馈参与规划, 起停平滑)
     targt_car_slope_init();
@@ -331,10 +518,12 @@ void targt_car_init(void)
     targt_car.target_rotation_speed = 0.0f;
     targt_car.translation_alive_status = false;
     targt_car.rotation_alive_status = false;
+    targt_car.translation_error_latched = false;
+    targt_car.rotation_error_latched = false;
     targt_car.error_flag = true;
     targt_car.error_latched = false;
 
-    // 初始化平动/转动挡位通道(默认停止挡, 正弦频率 0.5Hz)
+    // 初始化平动/转动挡位通道(默认停止挡, 正弦频率 0.1Hz)
     // 变化挡: 平动固定步进 0.1m/s、最低间隔 4s; 转动固定步进 0.5rad/s、最低间隔 5s
     targt_car_gear_channel_init(&targt_car.translation_gear, 1.8f,
                                 TARGT_CAR_TRANSLATION_VARYING_STEP, TARGT_CAR_TRANSLATION_VARYING_MIN_TIME);
@@ -467,17 +656,27 @@ void targt_car_update_mode(void)
 void targt_car_update_measure(void)
 {
     // 更新电机存活状态(离线检测统一由安全守护进程维护, 不再直接读取驱动状态)
-    targt_car.translation_alive_status = (safe_daemon_process_is_online(&targt_car.translation_motor) != 0U);
-    targt_car.rotation_alive_status = (safe_daemon_process_is_online(&targt_car.rotation_motor) != 0U);
+    // 启动静默期/首轮评估完成前视为离线(避免未检测前被当作在线进行配置)
     const bool daemon_ready = (safe_daemon_process_is_ready() != 0U);
-    // 启动静默期/首轮评估完成前 error_flag 保持 true, 保证上电目标速度为 0
+    targt_car.translation_alive_status = daemon_ready && (safe_daemon_process_is_online(&targt_car.translation_motor) != 0U);
+    targt_car.rotation_alive_status = daemon_ready && (safe_daemon_process_is_online(&targt_car.rotation_motor) != 0U);
+    // 启动静默期/首轮评估完成前 error_flag 保持 true, 且存活状态为 false, 保证上电目标速度为 0
     targt_car.error_flag = (!daemon_ready) || (!targt_car.translation_alive_status) || (!targt_car.rotation_alive_status);
 
-    // 掉线锁存: 安全守护完成首轮评估后, 任一电机离线即锁存, 恢复在线不自动恢复控制
-    if (daemon_ready && (!targt_car.translation_alive_status || !targt_car.rotation_alive_status))
+    // 掉线锁存: 安全守护完成首轮评估后按轴独立锁存; 单轴掉线仅锁定该轴输出,
+    // 其他在线轴仍可正常配置与运行; 该轴恢复在线后不自动恢复, 需切回 LOCK 或调用解除接口
+    if (daemon_ready)
     {
-        targt_car.error_latched = true;
+        if (!targt_car.translation_alive_status)
+        {
+            targt_car.translation_error_latched = true;
+        }
+        if (!targt_car.rotation_alive_status)
+        {
+            targt_car.rotation_error_latched = true;
+        }
     }
+    targt_car.error_latched = targt_car.translation_error_latched || targt_car.rotation_error_latched;
 
     // 读取输出轴反馈角速度, rad/s
     targt_car.motor_now_omega[Targt_Car_Axis_Translation] = targt_car.translation_motor.get_now_omega();
@@ -500,9 +699,11 @@ void targt_car_update_measure(void)
 
     // 统一到靶车正方向 (电机安装方向相反时对结果取反)
     targt_car.now_translation_omega = targt_car.lowpass_filter[Targt_Car_Axis_Translation].get_out();
-    targt_car.now_rotation_omega = targt_car.lowpass_filter[Targt_Car_Axis_Rotation].get_out();
+    // 转动反馈角速度为电机输出轴(电机内部减速后)角速度, 经外置齿轮驱动靶车转动自由度, 需除以齿轮比
+    targt_car.now_rotation_omega = targt_car.lowpass_filter[Targt_Car_Axis_Rotation].get_out() /
+                                   TARGT_CAR_ROTATION_OUTPUT_GEAR_RATIO;
 
-    // 平动线速度 = 输出轴角速度 * 驱动轮等效半径; 转动角速度保持 rad/s
+    // 平动线速度 = 输出轴角速度 * 驱动轮等效半径; 转动角速度 = 靶车转动角速度(rad/s)
     targt_car.now_translation_speed = targt_car.now_translation_omega * 0.0761f;
     targt_car.now_rotation_speed = targt_car.now_rotation_omega;
 
@@ -558,10 +759,15 @@ void targt_car_whole_remote_control(void)
  * @brief 设置靶车目标平动速度(同步配置平动匀速挡)
  * @param __speed 目标平动速度, m/s, 限幅到 [-1.8, 1.8]
  * @note  屏幕/外部接口设置后直接作为靶车当前目标速度生效(手动/自动模式均生效);
- *        锁定模式或电机离线/掉线锁存期间仍由安全逻辑将目标速度置零
+ *        平动电机离线时忽略配置, 目标速度保持 0, 挡位保持默认参数配置
  */
 void targt_car_set_translation_speed(const float &__speed)
 {
+    if (!targt_car_translation_online())
+    {
+        targt_car_axis_enforce_offline_defaults();
+        return;
+    }
     targt_car_gear_channel_config(&targt_car.translation_gear, Targt_Car_Gear_Constant,
                                   __speed, targt_car.translation_gear.frequency);
     targt_car.target_translation_speed = targt_car.translation_gear.speed;
@@ -571,10 +777,15 @@ void targt_car_set_translation_speed(const float &__speed)
  * @brief 设置靶车目标转动角速度(同步配置转动匀速挡)
  * @param __speed 目标转动角速度, rad/s, 限幅到 [-8.0, 8.0]
  * @note  屏幕/外部接口设置后直接作为靶车当前目标速度生效(手动/自动模式均生效);
- *        锁定模式或电机离线/掉线锁存期间仍由安全逻辑将目标速度置零
+ *        转动电机离线时忽略配置, 目标速度保持 0, 挡位保持默认参数配置
  */
 void targt_car_set_rotation_speed(const float &__speed)
 {
+    if (!targt_car_rotation_online())
+    {
+        targt_car_axis_enforce_offline_defaults();
+        return;
+    }
     targt_car_gear_channel_config(&targt_car.rotation_gear, Targt_Car_Gear_Constant,
                                   __speed, targt_car.rotation_gear.frequency);
     targt_car.target_rotation_speed = targt_car.rotation_gear.speed;
@@ -596,11 +807,16 @@ void targt_car_set_speed(const float &__translation_speed, const float &__rotati
  * @brief 设置平动挡位
  * @param __gear 挡位模式(停止/匀速/正弦波/变化)
  * @param __speed 匀速挡速度或正弦挡幅值, m/s, 带方向, 限幅 ±1.8
- * @param __frequency 正弦挡频率, Hz, 范围 [0.01, 5.0]
+ * @param __frequency 正弦挡频率, Hz, 范围 [0.01, 1.0]
  * @note  平动与转动挡位独立; 挡位切换时重置正弦相位, 目标速度变化由斜坡函数限制
  */
 void targt_car_set_translation_gear(const targt_car_gear_e &__gear, const float &__speed, const float &__frequency)
 {
+    if (!targt_car_translation_online())
+    {
+        targt_car_axis_enforce_offline_defaults();
+        return;
+    }
     targt_car_gear_channel_config(&targt_car.translation_gear, __gear, __speed, __frequency);
 }
 
@@ -608,11 +824,16 @@ void targt_car_set_translation_gear(const targt_car_gear_e &__gear, const float 
  * @brief 设置转动挡位
  * @param __gear 挡位模式(停止/匀速/正弦波/变化)
  * @param __speed 匀速挡速度或正弦挡幅值, rad/s, 带方向; 变化挡为最大幅值(取绝对值), 限幅 ±8.0
- * @param __frequency 正弦挡频率, Hz, 范围 [0.01, 5.0]
+ * @param __frequency 正弦挡频率, Hz, 范围 [0.01, 1.0]
  * @note  平动与转动挡位独立; 挡位切换时重置正弦相位, 目标速度变化由斜坡函数限制
  */
 void targt_car_set_rotation_gear(const targt_car_gear_e &__gear, const float &__speed, const float &__frequency)
 {
+    if (!targt_car_rotation_online())
+    {
+        targt_car_axis_enforce_offline_defaults();
+        return;
+    }
     targt_car_gear_channel_config(&targt_car.rotation_gear, __gear, __speed, __frequency);
 }
 
@@ -624,6 +845,11 @@ void targt_car_set_rotation_gear(const targt_car_gear_e &__gear, const float &__
  */
 void targt_car_set_translation_varying(const float &__amplitude, const float &__step_time)
 {
+    if (!targt_car_translation_online())
+    {
+        targt_car_axis_enforce_offline_defaults();
+        return;
+    }
     targt_car.translation_gear.varying_step_time =
         targt_car_sanitize_varying_step_time(__step_time, targt_car.translation_gear.varying_min_step_time);
     targt_car_gear_channel_config(&targt_car.translation_gear, Targt_Car_Gear_Varying, __amplitude,
@@ -638,9 +864,34 @@ void targt_car_set_translation_varying(const float &__amplitude, const float &__
  */
 void targt_car_set_rotation_varying(const float &__amplitude, const float &__step_time)
 {
+    if (!targt_car_rotation_online())
+    {
+        targt_car_axis_enforce_offline_defaults();
+        return;
+    }
     targt_car.rotation_gear.varying_step_time =
         targt_car_sanitize_varying_step_time(__step_time, targt_car.rotation_gear.varying_min_step_time);
     targt_car_gear_channel_config(&targt_car.rotation_gear, Targt_Car_Gear_Varying, __amplitude,
+                                  targt_car.rotation_gear.frequency);
+}
+
+/**
+ * @brief 设置转动随机挡(最大幅值与随机目标更新间隔)
+ * @param __amplitude 最大幅值, rad/s, 取绝对值, 限幅 [0, 8.0]
+ * @param __interval 随机目标更新间隔, s, 限幅 [5.0, 60.0], 非法值按默认 8s
+ * @note  随机目标在 ±幅值内无规律取值; 输出速度按最大加速度 0.8rad/s^2 且经一阶平滑缓慢变化,
+ *        叠加控制周期斜坡限速, 不会产生较大力矩冲击
+ */
+void targt_car_set_rotation_random(const float &__amplitude, const float &__interval)
+{
+    if (!targt_car_rotation_online())
+    {
+        targt_car_axis_enforce_offline_defaults();
+        return;
+    }
+    targt_car.rotation_gear.random_interval =
+        targt_car_sanitize_random_interval(__interval, targt_car.rotation_gear.varying_min_step_time);
+    targt_car_gear_channel_config(&targt_car.rotation_gear, Targt_Car_Gear_Random, __amplitude,
                                   targt_car.rotation_gear.frequency);
 }
 
@@ -650,6 +901,11 @@ void targt_car_set_rotation_varying(const float &__amplitude, const float &__ste
  */
 void targt_car_set_translation_gear_speed(const float &__speed)
 {
+    if (!targt_car_translation_online())
+    {
+        targt_car_axis_enforce_offline_defaults();
+        return;
+    }
     targt_car.translation_gear.speed = targt_car_sanitize_speed(__speed, targt_car.translation_gear.speed_limit);
     wave_generator_set_amplitude(&targt_car.translation_gear.wave, targt_car.translation_gear.speed);
 }
@@ -660,41 +916,59 @@ void targt_car_set_translation_gear_speed(const float &__speed)
  */
 void targt_car_set_rotation_gear_speed(const float &__speed)
 {
+    if (!targt_car_rotation_online())
+    {
+        targt_car_axis_enforce_offline_defaults();
+        return;
+    }
     targt_car.rotation_gear.speed = targt_car_sanitize_speed(__speed, targt_car.rotation_gear.speed_limit);
     wave_generator_set_amplitude(&targt_car.rotation_gear.wave, targt_car.rotation_gear.speed);
 }
 
 /**
  * @brief 设置平动正弦挡频率
- * @param __frequency 频率, Hz, 范围 [0.01, 5.0]
+ * @param __frequency 频率, Hz, 范围 [0.01, 1.0]
  */
 void targt_car_set_translation_gear_frequency(const float &__frequency)
 {
+    if (!targt_car_translation_online())
+    {
+        targt_car_axis_enforce_offline_defaults();
+        return;
+    }
     targt_car.translation_gear.frequency = targt_car_sanitize_frequency(__frequency);
     wave_generator_set_frequency(&targt_car.translation_gear.wave, targt_car.translation_gear.frequency);
 }
 
 /**
  * @brief 设置转动正弦挡频率
- * @param __frequency 频率, Hz, 范围 [0.01, 5.0]
+ * @param __frequency 频率, Hz, 范围 [0.01, 1.0]
  */
 void targt_car_set_rotation_gear_frequency(const float &__frequency)
 {
+    if (!targt_car_rotation_online())
+    {
+        targt_car_axis_enforce_offline_defaults();
+        return;
+    }
     targt_car.rotation_gear.frequency = targt_car_sanitize_frequency(__frequency);
     wave_generator_set_frequency(&targt_car.rotation_gear.wave, targt_car.rotation_gear.frequency);
 }
 
 /**
- * @brief AUTO 未配置挡位时应用默认配置
- * @note  平动默认匀速 0.5 m/s; 转动默认正弦幅值 5 rad/s, 频率 0.5 Hz
+ * @brief AUTO 未配置挡位时应用默认配置(仅在线轴)
+ * @note  平动默认匀速 0.3 m/s; 转动默认正弦幅值 3.0 rad/s, 频率 0.1 Hz;
+ *        离线轴保持默认停止挡/零速配置, 不应用 AUTO 默认配置
  */
 static void targt_car_auto_apply_defaults_if_unconfigured(void)
 {
-    if ((targt_car.translation_gear.gear == Targt_Car_Gear_Stop) &&
-        (targt_car.rotation_gear.gear == Targt_Car_Gear_Stop))
+    if (targt_car_translation_online() && (targt_car.translation_gear.gear == Targt_Car_Gear_Stop))
     {
-        targt_car_set_translation_gear(Targt_Car_Gear_Constant, 0.5f, targt_car.translation_gear.frequency);
-        targt_car_set_rotation_gear(Targt_Car_Gear_Sine, 5.0f, 0.5f);
+        targt_car_set_translation_gear(Targt_Car_Gear_Constant, 0.3f, targt_car.translation_gear.frequency);
+    }
+    if (targt_car_rotation_online() && (targt_car.rotation_gear.gear == Targt_Car_Gear_Stop))
+    {
+        targt_car_set_rotation_gear(Targt_Car_Gear_Sine, 3.0f, 0.1f);
     }
 }
 
@@ -731,15 +1005,21 @@ void targt_car_set_target_method(const targt_car_method_e &__method)
 
 /**
  * @brief 解除电机掉线锁存
- * @note  仅在两电机均在线时允许解除; 无遥控器场景下由上层程序确认安全后调用。
- *        有遥控器时也可通过左拨动开关切回锁定档自动解除。
+ * @note  按轴独立解除: 当前在线的轴解除其掉线锁存, 离线轴保持锁存;
+ *        无遥控器场景下由上层程序确认安全后调用。
+ *        有遥控器时也可通过左拨动开关切回锁定档自动解除在线轴锁存。
  */
 void targt_car_clear_error_latch(void)
 {
-    if (!targt_car.error_flag)
+    if (targt_car.translation_alive_status)
     {
-        targt_car.error_latched = false;
+        targt_car.translation_error_latched = false;
     }
+    if (targt_car.rotation_alive_status)
+    {
+        targt_car.rotation_error_latched = false;
+    }
+    targt_car.error_latched = targt_car.translation_error_latched || targt_car.rotation_error_latched;
 }
 
 /**
@@ -766,10 +1046,18 @@ void targt_car_overall_mobile_control(void)
     // (若重置斜坡会令速度瞬间归零产生阶跃, 引起大力矩冲击)
     targt_car.last_method = targt_car.now_method;
 
-    // 掉线锁存解除: 操作手切回锁定档且两电机均恢复在线
-    if ((targt_car.now_method == Targt_Car_Lock_Method) && !targt_car.error_flag)
+    // 掉线锁存解除: 操作手切回锁定档, 在线轴解除锁存, 离线轴保持锁存
+    if (targt_car.now_method == Targt_Car_Lock_Method)
     {
-        targt_car.error_latched = false;
+        if (targt_car.translation_alive_status)
+        {
+            targt_car.translation_error_latched = false;
+        }
+        if (targt_car.rotation_alive_status)
+        {
+            targt_car.rotation_error_latched = false;
+        }
+        targt_car.error_latched = targt_car.translation_error_latched || targt_car.rotation_error_latched;
     }
 
     // 根据当前控制方式选择目标速度来源(先更新 target_*_speed, 再进行斜坡规划)
@@ -806,11 +1094,17 @@ void targt_car_overall_mobile_control(void)
     targt_car.target_translation_speed = basic_math_constrain(targt_car.target_translation_speed, -TARGT_CAR_TRANSLATION_SPEED_MAX_MPS, TARGT_CAR_TRANSLATION_SPEED_MAX_MPS);
     targt_car.target_rotation_speed = basic_math_constrain(targt_car.target_rotation_speed, -TARGT_CAR_ROTATION_SPEED_MAX_RADPS, TARGT_CAR_ROTATION_SPEED_MAX_RADPS);
 
-    // 安全保护: 任一电机掉线或掉线锁存期间斜坡给定置零(平滑降速),
-    // 但保留逻辑目标速度 target_*_speed, 便于屏幕/外部接口继续设置与显示目标控制速度
-    const bool safety_zero_output = targt_car.error_flag || targt_car.error_latched;
-    const float slope_target_translation = safety_zero_output ? 0.0f : targt_car.target_translation_speed;
-    const float slope_target_rotation = safety_zero_output ? 0.0f : targt_car.target_rotation_speed;
+    // 电机离线轴: 该自由度目标值保持 0, 挡位参数保持默认配置(仅约束离线轴, 在线轴不受影响);
+    // 覆盖遥控器/外部接口/挡位对离线轴的任何设置
+    targt_car_axis_enforce_offline_defaults();
+
+    // 安全保护: 按轴独立判别, 仅在线且未掉线锁存的轴输出目标速度;
+    // 离线或已锁存轴斜坡给定置零(平滑降速), 但保留逻辑目标速度便于屏幕/外部接口继续设置与显示;
+    // 只要有一个电机在线且未锁存, 该轴即可按已配置的模式与参数运行
+    const bool translation_output_enabled = targt_car.translation_alive_status && !targt_car.translation_error_latched;
+    const bool rotation_output_enabled = targt_car.rotation_alive_status && !targt_car.rotation_error_latched;
+    const float slope_target_translation = translation_output_enabled ? targt_car.target_translation_speed : 0.0f;
+    const float slope_target_rotation = rotation_output_enabled ? targt_car.target_rotation_speed : 0.0f;
 
     // 平动/转动速度斜坡规划(目标值优先, 限制目标速度变化率)
     targt_car.slope_translation.set_target(slope_target_translation);
@@ -828,9 +1122,10 @@ void targt_car_overall_mobile_control(void)
  */
 void targt_car_motor_calculate(void)
 {
-    // 速度换算: 平动 v(m/s) / R(m) = omega(rad/s), 转动直接为 rad/s (安装方向相反时对结果取反)
+    // 速度换算: 平动 v(m/s) / R(m) = omega(rad/s);
+    // 转动: 靶车目标角速度 × 外置齿轮比 2.603731 = 电机输出轴目标角速度(电机反馈/控制均为输出轴侧)
     const float raw_translation_omega = targt_car.slope_translation_speed / 0.0761f;
-    const float raw_rotation_omega = targt_car.slope_rotation_speed;
+    const float raw_rotation_omega = targt_car.slope_rotation_speed * TARGT_CAR_ROTATION_OUTPUT_GEAR_RATIO;
     const float translation_omega = basic_math_is_invalid_float(raw_translation_omega) ? 0.0f : raw_translation_omega;
     const float rotation_omega = basic_math_is_invalid_float(raw_rotation_omega) ? 0.0f : raw_rotation_omega;
 
