@@ -248,14 +248,15 @@ void robot_decision_class::control_calculate_callback(void)
                 now_method = Robot_Method_Auto;
                 now_chassis_mode = (robot_chassis_mode_e)(pc_to_mcu_nav.get_chassis_control_method());  // 底盘控制方式跟随PC导航数据
 
-                if(pc_to_mcu_nav.get_nav_fold_state() == PC_Gimbal_Folded)
-                {
-                    flod_state = false;  // 云台折叠状态: 折叠
-                }
-                else
-                {
-                    flod_state = true;  // 云台折叠状态: 展开
-                }
+                // if(pc_to_mcu_nav.get_nav_fold_state() == PC_Gimbal_Folded)
+                // {
+                //     flod_state = false;  // 云台折叠状态: 折叠
+                // }
+                // else
+                // {
+                //     flod_state = true;  // 云台折叠状态: 展开
+                // }
+                flod_state = true;  // 云台折叠状态: 展开
 
                 now_auto_aim_mode = Robot_Auto_Aim_Disable;  // 自瞄模式初始化为关闭
                 if(pc_to_mcu_nav.get_gimbal_control_authority() == PC_Gimbal_Control_Navigation)
@@ -383,7 +384,7 @@ void robot_decision_class::data_transmission_update(void)
 
 /*---------------------------------------------------------自瞄数据更新----------------------------------------------------------------------*/
     mcu_to_pc_aim.enemy_color_data_update(2);
-    mcu_to_pc_aim.bullet_data_update(20.0f, heat_fsm.get_totol_ammunition_num());
+    mcu_to_pc_aim.bullet_data_update(10.0f, heat_fsm.get_totol_ammunition_num());
     // mcu_to_pc_aim.imu_data_update(hi12_imu->quat_w(), hi12_imu->quat_x(), hi12_imu->quat_y(), hi12_imu->quat_z(), 
     //                                             hi12_imu->yaw() * BASIC_MATH_DEG_TO_RAD, hi12_imu->gyr_z() * BASIC_MATH_DEG_TO_RAD, 
     //                                             hi12_imu->roll()* BASIC_MATH_DEG_TO_RAD, hi12_imu->gyr_y() * BASIC_MATH_DEG_TO_RAD);
