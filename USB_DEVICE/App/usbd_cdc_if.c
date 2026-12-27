@@ -158,6 +158,7 @@ static int8_t CDC_Init_HS(void)
   /* Set Application Buffers */
   USBD_CDC_SetTxBuffer(&hUsbDeviceHS, UserTxBufferHS, 0);
   USBD_CDC_SetRxBuffer(&hUsbDeviceHS, UserRxBufferHS);
+  bsp_usb_tx_reset(); // 重新枚举时清空旧发送队列
   return (USBD_OK);
   /* USER CODE END 8 */
 }
@@ -170,6 +171,7 @@ static int8_t CDC_Init_HS(void)
 static int8_t CDC_DeInit_HS(void)
 {
   /* USER CODE BEGIN 9 */
+  bsp_usb_tx_reset(); // 断开时清空发送队列与在途状态
   return (USBD_OK);
   /* USER CODE END 9 */
 }
@@ -286,6 +288,9 @@ uint8_t CDC_Transmit_HS(uint8_t* Buf, uint16_t Len)
   uint8_t result = USBD_OK;
   /* USER CODE BEGIN 12 */
   USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef*)hUsbDeviceHS.pClassData;
+  if (hcdc == NULL){
+    return USBD_FAIL;
+  }
   if (hcdc->TxState != 0){
     return USBD_BUSY;
   }
@@ -314,6 +319,7 @@ static int8_t CDC_TransmitCplt_HS(uint8_t *Buf, uint32_t *Len, uint8_t epnum)
   UNUSED(Buf);
   UNUSED(Len);
   UNUSED(epnum);
+  bsp_usb_tx_complete(); // 发送完成后续传队列下一帧
   /* USER CODE END 14 */
   return result;
 }

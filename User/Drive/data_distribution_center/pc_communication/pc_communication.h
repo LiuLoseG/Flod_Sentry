@@ -23,6 +23,20 @@ typedef enum
 } PC_Connection_Status_t;
 
 /**
+ * @brief MCU到PC发送状态标志(transmit_status位掩码)
+ * @note 0x01表示正常; 异常时bit0清零, 其余位表示具体异常
+ */
+typedef enum
+{
+    PC_Tx_Status_None = 0x00,             // 尚未发送/无状态
+    PC_Tx_Status_Ok = 0x01,               // 正常入队
+    PC_Tx_Status_USB_Not_Ready = 0x02,    // USB未枚举/未就绪, 未入队
+    PC_Tx_Status_Queue_Overflow = 0x04,   // 队列满, 淘汰最旧帧后入队
+    PC_Tx_Status_Invalid_Length = 0x08,   // 帧长度/参数非法, 未入队
+    PC_Tx_Status_CDC_Busy = 0x10,         // CDC启动忙/失败, 帧留在队列稍后重试
+} pc_tx_status_e;
+
+/**
  * @brief 导航底盘控制方式枚举
  */
 typedef enum
@@ -139,16 +153,21 @@ public:
 protected:
 
     // 帧头(协议规定 0x5A)
-    const uint8_t Sof_Header = 0x5A; 
+    const uint8_t Sof_Header = 0x5A;
+
+    // 最近一次发送状态位掩码, 见pc_tx_status_e: 0x00未发送, 0x01正常, 其余值为异常标志(bit0=0)
+    pc_tx_status_e transmit_status = PC_Tx_Status_None;
 
     // 数据长度(只计算数据段的长度，帧头、数据长度、数据ID、CRC16不计入)
-    uint8_t data_len = 39; 
+    uint8_t data_len = 39;
     // 数据命令ID
     uint16_t cmd_id = 0x01;
     // 发送频率(默认1000Hz)
-    uint16_t transmit_frequency = 1000; 
+    uint16_t transmit_frequency = 1000;
     // 发送时间戳
     uint32_t time_stamp = 0; 
+    // 发送帧缓冲区(成员缓冲, 生命周期覆盖异步USB发送)
+    uint8_t tx_buf[USB_TX_FRAME_MAX_SIZE] = {0};
 
     // 敌方装甲板颜色  0：未获取  1：红色   2：蓝色
     uint8_t enemy_color = 0;
@@ -253,16 +272,21 @@ public:
 protected:
 
     // 帧头(协议规定 0x5A)
-    const uint8_t Sof_Header = 0x5A; 
+    const uint8_t Sof_Header = 0x5A;
+
+    // 最近一次发送状态位掩码, 见pc_tx_status_e: 0x00未发送, 0x01正常, 其余值为异常标志(bit0=0)
+    pc_tx_status_e transmit_status = PC_Tx_Status_None;
 
     // 数据长度(只计算数据段的长度，帧头、数据长度、数据ID、CRC16不计入)
-    uint8_t data_len = 14; 
+    uint8_t data_len = 14;
     // 数据命令ID
     uint16_t cmd_id = 0x02;
     // 发送频率(默认1000Hz)
-    uint16_t transmit_frequency = 1000; 
+    uint16_t transmit_frequency = 1000;
     // 发送时间戳
     uint32_t time_stamp = 0; 
+    // 发送帧缓冲区(成员缓冲, 生命周期覆盖异步USB发送)
+    uint8_t tx_buf[USB_TX_FRAME_MAX_SIZE] = {0};
 
     // 底盘轮速里程计速度(大yaw坐标系, x向前为正, y向左为正, 逆时针旋转为正)
     // 底盘轮速里程计vx(单位: m/s)

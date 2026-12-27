@@ -10,6 +10,84 @@
 #include "pc_communication.h"
 #include <cstring>
 
+static_assert((5u + 39u + 2u) <= USB_TX_FRAME_MAX_SIZE,
+              "mcu_to_pc_vision帧长度超过USB发送缓冲区");
+static_assert((5u + 14u + 2u) <= USB_TX_FRAME_MAX_SIZE,
+              "mcu_to_pc_navigation帧长度超过USB发送缓冲区");
+
+/**
+ * @brief 判断MCU到PC数据发送周期是否到期
+ * @param __transmit_frequency 发送频率, Hz; 0表示禁用发送
+ * @param __time_stamp 上次成功入队时间戳, ms
+ * @param __now 当前HAL tick, ms
+ * @retval true: 可以发送; false: 未到期或发送被禁用
+ */
+static bool pc_communication_transmit_due(const uint16_t &__transmit_frequency,
+                                          const uint32_t &__time_stamp,
+                                          const uint32_t &__now)
+{
+    if (__transmit_frequency == 0U)
+    {
+        return false;
+    }
+
+    return (__now - __time_stamp) >= (1000U / __transmit_frequency);
+}
+
+/**
+ * @brief 写入MCU到PC协议帧头
+ * @param __tx_buf 帧缓冲区
+ * @param __sof_header 帧头(协议规定0x5A)
+ * @param __cmd_id 命令ID
+ * @param __data_len 数据段长度, 字节
+ * @retval 数据段起始偏移, 字节
+ */
+static uint8_t pc_communication_write_header(uint8_t *__tx_buf,
+                                              const uint8_t &__sof_header,
+                                              const uint16_t &__cmd_id,
+                                              const uint8_t &__data_len)
+{
+    uint8_t offset = 0;
+
+    __tx_buf[offset++] = __sof_header;
+    __tx_buf[offset++] = __data_len;
+    __tx_buf[offset++] = (uint8_t)(__cmd_id & 0xFFU);
+    __tx_buf[offset++] = (uint8_t)((__cmd_id >> 8) & 0xFFU);
+    append_crc8_check_sum(__tx_buf, offset + 1U);
+    offset++;
+
+    return offset;
+}
+
+/**
+ * @brief 追加整包CRC16并提交USB发送队列, 成功后更新时间戳
+ * @param __tx_buf 帧缓冲区
+ * @param __payload_end_offset 数据段结束偏移(CRC16写入位置), 字节
+ * @param __now 当前HAL tick, ms
+ * @param __time_stamp 上次成功入队时间戳, ms
+ * @retval 发送状态位掩码(见pc_tx_status_e), 0x00未发送, 0x01正常, 其余值为异常标志
+ */
+static pc_tx_status_e pc_communication_send_frame(uint8_t *__tx_buf,
+                                                   const uint8_t &__payload_end_offset,
+                                                   const uint32_t &__now,
+                                                   uint32_t &__time_stamp)
+{
+    const uint16_t frame_len = (uint16_t)__payload_end_offset + 2U;
+    if (frame_len > USB_TX_FRAME_MAX_SIZE)
+    {
+        return PC_Tx_Status_Invalid_Length;
+    }
+
+    append_crc16_check_sum(__tx_buf, (uint32_t)frame_len);
+    const uint8_t result = bsp_usb_transmit(__tx_buf, frame_len);
+    if ((result & (USB_Tx_Status_USB_Not_Ready | USB_Tx_Status_Invalid_Param)) == 0U)
+    {
+        __time_stamp = __now;
+    }
+
+    return (pc_tx_status_e)result;
+}
+
 /*----------------------------------------自瞄通讯----------------------------------------*/
 /**
  * @brief 初始化MCU到PC的视觉数据传输类
@@ -33,6 +111,8 @@ void mcu_to_pc_vision_class::init(const uint8_t &__cmd_id, const uint8_t &__data
     bullet_speed = 0.0f;
     bullet_count = 0;
     time_stamp = 0;
+    transmit_status = PC_Tx_Status_None;
+    memset(tx_buf, 0, sizeof(tx_buf));
 }
 
 /**
@@ -79,29 +159,22 @@ void mcu_to_pc_vision_class::bullet_data_update(const float &__bullet_speed, con
  */
 void mcu_to_pc_vision_class::transmit_data(void)
 {
+    const uint32_t now = HAL_GetTick();
 
-    // 频率控制(限制发送速率)
-    if ((transmit_frequency == 0) || ((HAL_GetTick() - time_stamp) < (1000 / transmit_frequency)))
+    if (!pc_communication_transmit_due(transmit_frequency, time_stamp, now))
     {
         return;
     }
-    
-    // 更新时间戳
-    time_stamp = HAL_GetTick();
 
-    // 帧缓冲区: 帧头5字节 + 数据段39字节 + CRC16 2字节
-    uint8_t tx_buf[5u + data_len + 2u];
-    uint8_t offset = 0;
+    if (((uint16_t)data_len + 5U + 2U) > sizeof(tx_buf))
+    {
+        transmit_status = PC_Tx_Status_Invalid_Length;
+        return;
+    }
 
-    // 1. 帧头: SOF + LEN + CMD_ID(小端) + CRC8(帧头校验)
-    tx_buf[offset++] = Sof_Header;                              // 帧头 0x5A
-    tx_buf[offset++] = data_len;                                // 数据长度
-    tx_buf[offset++] = (uint8_t)(cmd_id & 0xFF);                // cmd_id 低字节
-    tx_buf[offset++] = (uint8_t)((cmd_id >> 8) & 0xFF);         // cmd_id 高字节
-    append_crc8_check_sum(tx_buf, offset + 1u);                 // 帧头CRC8: 覆盖SOF+LEN+CMD_ID, 写入第5字节
-    offset++;                                                   // 跳过CRC8字节
+    uint8_t offset = pc_communication_write_header(tx_buf, Sof_Header, cmd_id, data_len);
 
-    // 2. 数据段: 敌方装甲板颜色
+    // 数据段: 敌方装甲板颜色
     memcpy(&tx_buf[offset], &enemy_color, sizeof(enemy_color));         offset += sizeof(enemy_color);
     // 四元数
     memcpy(&tx_buf[offset], imu_quaternions, sizeof(imu_quaternions));  offset += sizeof(imu_quaternions);
@@ -114,12 +187,7 @@ void mcu_to_pc_vision_class::transmit_data(void)
     memcpy(&tx_buf[offset], &bullet_speed, sizeof(bullet_speed)); offset += sizeof(bullet_speed);
     memcpy(&tx_buf[offset], &bullet_count, sizeof(bullet_count)); offset += sizeof(bullet_count);
 
-    // 3. 整包CRC16(覆盖帧头+数据段)
-    append_crc16_check_sum(tx_buf, offset + 2u);
-    offset += 2u;
-
-    // 4. 通过USB发送
-    bsp_usb_transmit(tx_buf, offset);
+    transmit_status = pc_communication_send_frame(tx_buf, offset, now, time_stamp);
 }
 
 /**
@@ -206,6 +274,8 @@ void mcu_to_pc_navigation_class::init(const uint8_t &__cmd_id, const uint8_t &__
     chassis_state = 0;
     error_code = 0;
     time_stamp = 0;
+    transmit_status = PC_Tx_Status_None;
+    memset(tx_buf, 0, sizeof(tx_buf));
 }
 
 /**
@@ -229,29 +299,22 @@ void mcu_to_pc_navigation_class::chassis_odometry_data_update(const float &__cha
  */
 void mcu_to_pc_navigation_class::transmit_data(void)
 {
+    const uint32_t now = HAL_GetTick();
 
-    // 频率控制(限制发送速率)
-    if ((transmit_frequency == 0) || ((HAL_GetTick() - time_stamp) < (1000 / transmit_frequency)))
+    if (!pc_communication_transmit_due(transmit_frequency, time_stamp, now))
     {
         return;
     }
-    
-    // 更新时间戳
-    time_stamp = HAL_GetTick();
 
-    // 帧缓冲区: 帧头5字节 + 数据段14字节 + CRC16 2字节
-    uint8_t tx_buf[5u + data_len + 2u];
-    uint8_t offset = 0;
+    if (((uint16_t)data_len + 5U + 2U) > sizeof(tx_buf))
+    {
+        transmit_status = PC_Tx_Status_Invalid_Length;
+        return;
+    }
 
-    // 1. 帧头: SOF + LEN + CMD_ID(小端) + CRC8(帧头校验)
-    tx_buf[offset++] = Sof_Header;                              // 帧头 0x5A
-    tx_buf[offset++] = data_len;                                // 数据长度
-    tx_buf[offset++] = (uint8_t)(cmd_id & 0xFF);                // cmd_id 低字节
-    tx_buf[offset++] = (uint8_t)((cmd_id >> 8) & 0xFF);         // cmd_id 高字节
-    append_crc8_check_sum(tx_buf, offset + 1u);                 // 帧头CRC8: 覆盖SOF+LEN+CMD_ID, 写入第5字节
-    offset++;                                                   // 跳过CRC8字节
+    uint8_t offset = pc_communication_write_header(tx_buf, Sof_Header, cmd_id, data_len);
 
-    // 2. 数据段: 底盘轮速里程计速度
+    // 数据段: 底盘轮速里程计速度
     memcpy(&tx_buf[offset], &chassis_vx, sizeof(chassis_vx));   offset += sizeof(chassis_vx);
     memcpy(&tx_buf[offset], &chassis_vy, sizeof(chassis_vy));   offset += sizeof(chassis_vy);
     memcpy(&tx_buf[offset], &chassis_vw, sizeof(chassis_vw));   offset += sizeof(chassis_vw);
@@ -260,12 +323,7 @@ void mcu_to_pc_navigation_class::transmit_data(void)
     // 哨兵问题状态码
     memcpy(&tx_buf[offset], &error_code, sizeof(error_code)); offset += sizeof(error_code);
 
-    // 3. 整包CRC16(覆盖帧头+数据段)
-    append_crc16_check_sum(tx_buf, offset + 2u);
-    offset += 2u;
-
-    // 4. 通过USB发送
-    bsp_usb_transmit(tx_buf, offset);
+    transmit_status = pc_communication_send_frame(tx_buf, offset, now, time_stamp);
 }
 
 /**
