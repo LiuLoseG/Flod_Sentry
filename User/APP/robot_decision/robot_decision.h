@@ -212,7 +212,7 @@ protected:
     //常量
 
     // 摩擦轮单次判定发弹阈值, 超出被认为发射子弹
-    const float Fric_Torque_Threshold = -0.050f;
+    const float Fric_Torque_Threshold = -0.035f;
     // 摩擦轮速度判定发弹阈值, 超出则说明已经开机
     const float Fric_Omega_Threshold = -FRICT_MOTOR_SPEED_SET + 4.0f;
     // 摩擦轮单次判定发弹确认时间, 超过这个时间则认为发射子弹

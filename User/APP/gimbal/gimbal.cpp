@@ -702,7 +702,7 @@ void gimbal_init(void)
 
     // 初始化云台自瞄PID控制器
     gimbal.pc_small_yaw_pid.angle.init(12.5f, 0.0f, 0.54f, 0.0f, 0.5f, 10.0f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
-    gimbal.pc_small_yaw_pid.speed.init(0.72f, 0.25f, 0.0f, 0.0f, 0.85f, 3.5f, 0.001f, 0.0101f, 0.12f, 0.35f, 0.45f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
+    gimbal.pc_small_yaw_pid.speed.init(0.72f, 0.35f, 0.0f, 0.0f, 0.85f, 3.5f, 0.001f, 0.0101f, 0.12f, 0.35f, 0.45f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
 
     gimbal.pc_small_pitch_pid.angle.init(12.85f, 0.0f, 0.05f, 0.0f, 0.5f, 10.0f, 0.001f, 0.0f, 0.0f, 0.0f, 0.0f, PID_D_First_ENABLE, PID_D_Filter_ENABLE, PID_Anti_Windup_CLAMP);
     // gimbal.pc_small_pitch_pid.speed.init(0.65f, 0.23f, 0.0f, 0.0f, 0.65f, 10.0f, 0.001f, 0.0f, 0.45f, 0.82f, 0.86f, PID_D_First_ENABLE, PID_Anti_Windup_DISABLE);

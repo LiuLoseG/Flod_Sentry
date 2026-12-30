@@ -90,8 +90,9 @@
 /*--------------------------------------------------发射机构-------------------------------------------------------*/
 
 // 摩擦轮电机速度设定
-// #define FRICT_MOTOR_SPEED_SET 650.0f
-#define FRICT_MOTOR_SPEED_SET 400.0f
+// #define FRICT_MOTOR_SPEED_SET 800.0f
+#define FRICT_MOTOR_SPEED_SET 650.0f
+// #define FRICT_MOTOR_SPEED_SET 400.0f
 
 // 摩擦轮电机加速完成的速度差阈值, 超过被认为加速完成
 #define FRICT_MOTOR_SPEED_DELTA_THRESHOLD 5.0f
