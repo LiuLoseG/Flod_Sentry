@@ -384,7 +384,7 @@ void robot_decision_class::data_transmission_update(void)
 
 /*---------------------------------------------------------自瞄数据更新----------------------------------------------------------------------*/
     mcu_to_pc_aim.enemy_color_data_update(2);
-    mcu_to_pc_aim.bullet_data_update(25.0f, heat_fsm.get_totol_ammunition_num());
+    mcu_to_pc_aim.bullet_data_update(22.0f, heat_fsm.get_totol_ammunition_num());
     // mcu_to_pc_aim.imu_data_update(hi12_imu->quat_w(), hi12_imu->quat_x(), hi12_imu->quat_y(), hi12_imu->quat_z(), 
     //                                             hi12_imu->yaw() * BASIC_MATH_DEG_TO_RAD, hi12_imu->gyr_z() * BASIC_MATH_DEG_TO_RAD, 
     //                                             hi12_imu->roll()* BASIC_MATH_DEG_TO_RAD, hi12_imu->gyr_y() * BASIC_MATH_DEG_TO_RAD);
