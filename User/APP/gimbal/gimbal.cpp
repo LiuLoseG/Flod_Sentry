@@ -895,7 +895,7 @@ void gimbal_update_measure(void)
         }
     }
 
-    if(gimbal.now_val.big_pitch_angle - BIG_PITCH_START_ANGLE >= 0.0f)
+    if(gimbal.now_val.big_pitch_angle - BIG_PITCH_DOWN_CHECK_ANGLE >= 0.0f)
     {
         gimbal.now_val.big_pitch_status = Gimbal_Big_Pitch_Down;
     }
@@ -905,7 +905,7 @@ void gimbal_update_measure(void)
         gimbal.now_val.big_pitch_status = Gimbal_Big_Pitch_Up;
     }
 
-    else if((gimbal.now_val.big_pitch_angle - BIG_PITCH_START_ANGLE < 0.0f) && (basic_math_abs(gimbal.now_val.big_pitch_angle - BIG_PITCH_MOTOR_TAG_ANGLE) > BIG_PITCH_MOTOR_FIL_DIF_ANGLE) && gimbal.big_pitch_moving)
+    else if((gimbal.now_val.big_pitch_angle - BIG_PITCH_DOWN_CHECK_ANGLE < 0.0f) && (basic_math_abs(gimbal.now_val.big_pitch_angle - BIG_PITCH_MOTOR_TAG_ANGLE) > BIG_PITCH_MOTOR_FIL_DIF_ANGLE))
     {
         gimbal.now_val.big_pitch_status = Gimbal_Big_Pitch_Progress;
     }

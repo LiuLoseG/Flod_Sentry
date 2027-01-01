@@ -18,9 +18,9 @@
 /*--------------------------------------------------底盘-------------------------------------------------------*/   
 
 // 底盘最大平动速度，单位m/s
-#define CHASSIS_MAX_MOVE_SPEED 2.2f 
+#define CHASSIS_MAX_MOVE_SPEED 3.0f 
 // 底盘最大转动速度，单位rad/s
-#define CHASSIS_MAX_ROTATE_SPEED 5.0f
+#define CHASSIS_MAX_ROTATE_SPEED 8.0f
 
 /*--------------------------------------------------云台-------------------------------------------------------*/
 
@@ -82,7 +82,8 @@
 #define BIG_PITCH_MOVING_OMEGA 0.8f            // 大pitch角速度超过该值判定为运动 (单位: rad/s)
 #define BIG_PITCH_MOVING_EXIT_OMEGA 0.5f       // 退出运动状态的角速度阈值 (单位: rad/s)
 #define BIG_PITCH_MOVING_DWELL_CYCLES 20u       // 角速度低于退出阈值需连续保持的周期数(约20ms)
-#define BIG_PITCH_START_ANGLE -0.12128035f      // 大pitch电机起始角度 (单位: rad)
+#define BIG_PITCH_START_ANGLE -0.0999f      // 大pitch电机起始角度 (单位: rad)
+#define BIG_PITCH_DOWN_CHECK_ANGLE -0.28f      // 大pitch轴向下时的角度 (单位: rad)
 #define BIG_PITCH_MOTOR_TAG_ANGLE -2.19640636f  // 大pitch轴电机目标位置角度 (单位: rad)
 
 #define BIG_PITCH_TORQUE_LIMIT 2.0f             // 大pitch轴电机扭矩限幅 (单位: N·m)
